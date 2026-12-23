@@ -41,7 +41,7 @@ const UI = (() => {
   };
 
   // 重ねた部品を、出たときと逆の動きで消す
-  const leave = (els, done) => { const L = [...els]; L.forEach(e => e.classList.add('out')); setTimeout(() => { L.forEach(e => done ? done(e) : e.remove()); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 230); };
+  const leave = (els, done) => { const L = [...els]; L.forEach(e => e.classList.add('is-leaving')); setTimeout(() => { L.forEach(e => done ? done(e) : e.remove()); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 230); };
 
   const watch = root => new MutationObserver(() => root.querySelectorAll('.gd[data-to]').forEach(el => { const i = +el.dataset.to; delete el.dataset.to; move(el, i); })).observe(root, { childList: true, subtree: true });
   return { glide, move, forget, toggle, flip, slider, swatches, glass, pager, leave, watch };

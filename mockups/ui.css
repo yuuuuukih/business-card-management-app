@@ -40,4 +40,4 @@
 .sliding .base,.sliding .page{transition:transform .42s cubic-bezier(.32,.72,0,1)}.sliding .shade{transition:opacity .42s cubic-bezier(.32,.72,0,1)}
 .rest .page{transform:none;box-shadow:none;border-radius:0}.rest .base{visibility:hidden}
 /* 消えるとき */
-.out{pointer-events:none}.menu.out{animation:mo .21s cubic-bezier(.4,0,.9,.6) forwards}@keyframes mo{to{transform:scale(.6);opacity:0}}.sheet.out{animation:so .23s cubic-bezier(.4,0,.9,.6) forwards}@keyframes so{to{transform:translateY(106%)}}.dim.out{animation:fo .22s forwards}@keyframes fo{to{opacity:0}}.toast.out{animation:mo .21s ease-in forwards}
+.is-leaving{pointer-events:none}.menu.is-leaving{animation:mo .21s cubic-bezier(.4,0,.9,.6) forwards}@keyframes mo{to{transform:scale(.6);opacity:0}}.sheet.is-leaving{animation:so .23s cubic-bezier(.4,0,.9,.6) forwards}@keyframes so{to{transform:translateY(106%)}}.dim.is-leaving{animation:fo .22s forwards}@keyframes fo{to{opacity:0}}.toast.is-leaving{animation:mo .21s ease-in forwards}

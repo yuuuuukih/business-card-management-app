@@ -84,12 +84,12 @@ const list = () => {
   let E = [...M]; if (byCo) E.sort((a, b) => byYomi(coYomi(a[0]), coYomi(b[0]))); if (g === 'm') E.sort((a, b) => b[0].localeCompare(a[0])); if (g === 'row') E.sort((a, b) => KANA.indexOf(a[0][0]) - KANA.indexOf(b[0][0]));
   const def = S.openDef[g], ul = (v, t) => `<ul class="lst">${v.map(x => rowHTML(x, t(x))).join('')}</ul>`, line = t => `<span>${esc(t || '役職の記載なし')}</span>`;
   $('#list').innerHTML = !items.length ? '<div class="none"><b>見つかりません</b>別の言葉か、絞り込みを外して探してください。</div>'
-    : g === 'none' ? `<div class="acc out op">${ul(items, both)}</div>`
+    : g === 'none' ? `<div class="acc flat op">${ul(items, both)}</div>`
     : E.map(([k, v]) => { const id = g + '|' + k;
       if (g === 'co') return acc(id, def, 'bx', k, v, ul(v, x => line(role(x.c))));
       if (g === 'dep') { const D = new Map(); v.forEach(x => { const d = x.c.dept.split(/[ 　]/)[0]; D.has(d) ? D.get(d).push(x) : D.set(d, [x]); });
         return acc(id, def, 'bx', k, v, [...D].sort((a, b) => !a[0] - !b[0] || byYomi(a[0], b[0])).map(([d, w]) => acc(id + '|' + d, true, 'sub', d || '部署の記載なし', w, ul(w, x => line([x.c.dept.split(/[ 　]/).slice(1).join(' '), x.c.title].filter(Boolean).join(' '))))).join('')); }
-      return acc(id, def, 'out', g === 'm' ? (k ? k.replace(/^(\d+)-0?(\d+)$/, '$1年$2月') : 'もらった日は不明') : k, v, ul(v, both)); }).join('');
+      return acc(id, def, 'flat', g === 'm' ? (k ? k.replace(/^(\d+)-0?(\d+)$/, '$1年$2月') : 'もらった日は不明') : k, v, ul(v, both)); }).join('');
   const tags = ['ind', 'job', 'lv'].map(k => F[k]).filter(Boolean), some = !!$('#list .acc.op:not(.sub)');
   $('#pills').innerHTML = `<button data-menu="g"><span>${G[g]}${g === 'none' ? '' : 'ごと'}</span>${ic('down')}</button><button data-menu="o"><span>${O[S.ord[g]]}</span>${ic('down')}</button><button class="${tags.length ? 'on' : ''}" data-sheet="tag"><span>${tags.length ? esc(tags.join('・')) : 'タグ'}</span>${ic('down')}</button>`;
   $('#cnt').innerHTML = `<span>${hits.length}人${byCo ? `・${E.length}社` : ''}</span>${g === 'none' || S.q || !items.length ? '' : `<button data-a="all" data-v="${some ? '' : 1}">${some ? 'すべて閉じる' : 'すべて開く'}</button>`}`;
@@ -150,8 +150,8 @@ const close = () => UI.leave(over.children);
 const top = h => { $('#top').innerHTML = h; }, ptop = h => { $('#ptop').innerHTML = h; };
 
 let und = null, tm;
-const toast = (t, u) => { const e = $('#toast'); e.hidden = false; e.classList.remove('out'); e.firstElementChild.textContent = t; e.lastElementChild.hidden = !u; und = u; clearTimeout(tm); tm = setTimeout(hush, 4500); };
-const hush = () => { const e = $('#toast'); if (!e.hidden) { clearTimeout(tm); UI.leave([e], e => { if (e.classList.contains('out')) e.hidden = true; }); } };
+const toast = (t, u) => { const e = $('#toast'); e.hidden = false; e.classList.remove('is-leaving'); e.firstElementChild.textContent = t; e.lastElementChild.hidden = !u; und = u; clearTimeout(tm); tm = setTimeout(hush, 4500); };
+const hush = () => { const e = $('#toast'); if (!e.hidden) { clearTimeout(tm); UI.leave([e], e => { if (e.classList.contains('is-leaving')) e.hidden = true; }); } };
 const chrome = () => { const n = S.merges.length + S.reads.length, cam = S.view === 'capture', i = ['review', 'read'].includes(S.view) ? 1 : 0;
   $('.app').classList.toggle('cam', cam || S.view === 'crop'); $('#toast').classList.toggle('up', cam); $('#dock').hidden = cam || S.view === 'crop'; UI.move($('#tabs'), i);
   $('#n-people').innerHTML = ic('card') + '名刺'; $('#n-review').innerHTML = ic('ok') + '確認待ち' + (n ? `<span class="badge">${n}</span>` : ''); $('#n-cam').innerHTML = ic('cam');

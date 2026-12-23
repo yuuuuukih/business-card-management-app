@@ -20,3 +20,6 @@ dist/
 
 # 試作の確認用に一時的に作るファイル
 mockups/_*.html
+
+build/
+test-results/

@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.base.json", "compilerOptions": { "lib": ["ES2025", "DOM", "DOM.Iterable"], "types": ["node"], "noUnusedLocals": false }, "include": ["test", "src/shared"] }

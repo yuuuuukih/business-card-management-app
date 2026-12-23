@@ -1,0 +1,29 @@
+{
+  "name": "business-card-management-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json",
+    "test": "node scripts/test.mjs",
+    "test:mutation": "node scripts/mutate.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.19.0",
+    "jose": "6.3.1",
+    "preact": "11.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "wrangler": "4.172.1"
+  }
+}

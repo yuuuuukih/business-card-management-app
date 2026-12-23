@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "meishi",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 公開するアドレスは1つだけ。プレビュー用のアドレスは作らない
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // 画面のファイルも、必ず先にWorkerの本人確認を通す
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "none" },
+
+  "d1_databases": [{ "binding": "DB", "database_name": "meishi", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "meishi-images" }],
+  "queues": {
+    "producers": [{ "binding": "READ_QUEUE", "queue": "meishi-read" }],
+    "consumers": [{ "queue": "meishi-read", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 10, "max_concurrency": 3, "retry_delay": 30 }]
+  },
+  "triggers": { "crons": ["17 18 * * *"] },
+
+  "vars": { "DAILY_READ_LIMIT": "400" },
+  // ACCESS_TEAM_DOMAIN、ACCESS_AUD、OWNER_EMAIL、ANTHROPIC_API_KEY は `wrangler secret put` で入れる
+
+  // 要求ごとの記録にはアドレスやヘッダーが含まれるので残さない。自分で書いた符号だけを残す
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

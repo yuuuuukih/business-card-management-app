@@ -43,9 +43,9 @@ export function isEmail(value: string): boolean {
   return /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(value.slice(0, at)) && /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(value.slice(at + 1));
 }
 
-/** tel: リンク用。数字と先頭の + だけにする */
+/** tel: リンク用。数字と先頭の + だけにする。内線の番号は含めない */
 export function telDigits(value: string): string {
-  const text = value.normalize('NFKC').replace(/\(0\)/g, '');
+  const whole = value.normalize('NFKC').replace(/\(0\)/g, ''), cut = whole.search(/内線|ext|#|x(?=\s?\d)/i), text = cut < 0 ? whole : whole.slice(0, cut);
   return (text.trim().startsWith('+') ? '+' : '') + text.replace(/\D/g, '');
 }
 
@@ -55,6 +55,25 @@ for (const group of ['高髙', '崎﨑嵜碕埼', '辺邊邉', '斎齋斉齊', '
   const [head, ...rest] = [...group];
   for (const c of rest) VARIANTS[c] = head!;
 }
+
+// よみをローマ字にする。日本語だけの名刺と、英語だけの名刺を見比べるために使う
+const ROMAJI: Record<string, string> = {};
+['あいうえお|a i u e o', 'かきくけこ|ka ki ku ke ko', 'さしすせそ|sa shi su se so', 'たちつてと|ta chi tsu te to', 'なにぬねの|na ni nu ne no', 'はひふへほ|ha hi fu he ho', 'まみむめも|ma mi mu me mo', 'やゆよ|ya yu yo', 'らりるれろ|ra ri ru re ro', 'わをん|wa o n', 'がぎぐげご|ga gi gu ge go', 'ざじずぜぞ|za ji zu ze zo', 'だぢづでど|da ji zu de do', 'ばびぶべぼ|ba bi bu be bo', 'ぱぴぷぺぽ|pa pi pu pe po'].forEach((row) => {
+  const [kana, roman] = row.split('|') as [string, string];
+  roman.split(' ').forEach((r, i) => { ROMAJI[kana[i]!] = r; });
+});
+export function kanaToRomaji(value: string): string {
+  let out = '';
+  for (const c of kata(value.normalize('NFKC'))) {
+    const small = 'ゃゅょ'.indexOf(c);
+    if (small >= 0 && out.endsWith('i')) out = out.slice(0, -1) + (/(sh|ch|j)i$/.test(out) ? '' : 'y') + 'auo'[small];
+    else if (c === 'っ') out += '*';
+    else out += ROMAJI[c] ?? (/\s/.test(c) ? ' ' : '');
+  }
+  return out.replace(/\*(.)/g, '$1$1');
+}
+/** 長音や撥音の書き方の揺れ（Satou / Satoh / Sato、Namba / Nanba）をなくす */
+export const looseRomaji = (value: string): string => value.replace(/cch/g, 'tch').replace(/([aeiou])\1+/g, '$1').replace(/ou/g, 'o').replace(/([ou])h(?![aeiou])/g, '$1').replace(/m(?=[bmp])/g, 'n');
 
 const kata = (s: string) => s.replace(/[\u30A1-\u30F6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
@@ -66,9 +85,9 @@ export function fold(value: string): string {
   return out;
 }
 
-/** 会社名から法人の種類を外す */
+/** 会社名から法人の種類を外す。監査法人や学校法人は、名前の一部なので残す */
 export function shortCompany(value: string): string {
-  return value.replace(/(株式|有限|合同|合資|合名)会社|(一般|公益|特定非営利活動)?(社団|財団)?法人|[（(][株有][)）]|㈱|㈲/g, '').trim() || value;
+  return value.replace(/(株式|有限|合同|合資|合名)会社|(一般|公益)?(社団|財団)法人|特定非営利活動法人|[（(][株有][)）]|㈱|㈲/g, '').trim() || value;
 }
 
 /** 並べ替え用。かなが先、英数字が後 */

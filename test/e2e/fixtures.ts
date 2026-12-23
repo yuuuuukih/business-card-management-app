@@ -59,9 +59,9 @@ export async function seed(dev: Dev, count: number, days: (string | null)[] = []
 }
 /** 全員を新しい人として登録しておく */
 export async function register(dev: Dev, ids: string[]): Promise<void> {
-  const { body } = await dev.app.call('GET', '/api/open');
+  const open = await dev.app.open();
   for (const id of ids) {
-    const c = body.items.find((x: any) => x.id === id), d = c.data as CardData;
+    const c = open.find((x) => x.id === id)!, d = c.data;
     const r = await dev.app.call('POST', `/api/cards/${id}/file`, { mode: 'new', version: c.version, personId: crypto.randomUUID(), person: { name: d.ja.name || d.en.name, kana: d.kana, romaji: d.en.name, industry: d.industry, occupation: d.occupation }, data: d });
     if (r.status !== 200) throw new Error(JSON.stringify(r.body));
   }

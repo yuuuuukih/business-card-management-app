@@ -25,14 +25,17 @@ export async function startDev(wanted: number, people: Partial<CardData>[] = PEO
   const app = await startApp();
   app.ai.reply = (_body, n) => ({ json: aiMessage(aiCard(people[(n - 1) % people.length]!)), delay: 250 });
   /** true にすると、ログインが切れたときのAccessの振る舞いをまねる */
-  const session = { expired: false, offline: false };
+  const session = { expired: false, offline: false, delay: 0 };
   // 本物の画像。表面とその縮小版
   const photos = [[new Uint8Array(readFileSync('test/fixtures/card.jpg')), new Uint8Array(readFileSync('test/fixtures/card-thumb.jpg'))]];
   let port = wanted;
   const server = createServer(async (req, res) => {
     try {
+      // 罠のページが、名前をこのMacに向け直して読みに来るのを防ぐ（DNSリバインディング）
+      if (req.headers.host !== `localhost:${port}` && req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end();
       if (session.offline) return void req.socket.destroy();
       if (session.expired) return void (req.headers['x-requested-with'] === 'XMLHttpRequest' ? res.writeHead(401).end() : res.writeHead(302, { location: 'https://test-team.cloudflareaccess.com/login' }).end());
+      if (session.delay && req.method !== 'GET') await new Promise((f) => setTimeout(f, session.delay));
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const headers: Record<string, string> = {};

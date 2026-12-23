@@ -97,13 +97,14 @@ describe('同じ人にまとめる', () => {
     // 2回目の取り消しは通らない
     assert.equal((await app.call('POST', `/api/cards/${c.id}/unfile`, { version: undo.body.card.version })).status, 409);
   });
-  test('新しい人として登録したものを取り消すと、その人も消える。メモがあれば残す', async () => {
+  test('新しい人として登録したものを取り消すと、その人も消える。後から直していれば取り消せない', async () => {
     const a = await fileNew();
     assert.equal((await app.call('POST', `/api/cards/${a.card.id}/unfile`, { version: a.card.version })).body.removedPersonId, a.person.id);
     assert.equal((await app.db('SELECT count(*) AS n FROM people WHERE id = ?', a.person.id))[0].n, 0);
     const b = await fileNew();
     await app.call('PATCH', `/api/people/${b.person.id}`, { version: 1, memo: '大事なメモ' });
-    assert.equal((await app.call('POST', `/api/cards/${b.card.id}/unfile`, { version: b.card.version })).body.removedPersonId, null);
+    assert.equal((await app.call('POST', `/api/cards/${b.card.id}/unfile`, { version: b.card.version })).status, 409);
+    assert.equal((await row(b.card.id)).person_id, b.person.id);
     assert.equal((await app.db('SELECT memo FROM people WHERE id = ?', b.person.id))[0].memo, '大事なメモ');
   });
   test('登録後に直した名刺は、取り消せない（直した内容を失わないため）', async () => {

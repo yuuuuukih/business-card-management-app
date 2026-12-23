@@ -36,6 +36,8 @@ describe('画像', () => {
       ['大きさの宣言が2回', jpeg({ frames: 2 })], ['CMYK', jpeg({ parts: 4 })], ['12ビット', jpeg({ depth: 12 })],
       ['途中で終わる', good.subarray(0, good.length - 4)], ['終わりの印がない', good.subarray(0, good.length - 2)], ['長さが0', new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 0, ...new Array(200).fill(1)])],
       ['長さが末尾を越える', new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0xff, 0xff, ...new Array(200).fill(1)])], ['知らない区切り', new Uint8Array([0xff, 0xd8, 0xff, 0x01, 0, 4, 1, 1, ...good.subarray(2)])], ['0xFFだけ', new Uint8Array(5000).fill(0xff)],
+      ['表の区切りに隠したデータ', jpeg({ extra: [0xff, 0xdb, 0, 80, 0, ...new Array(64).fill(1), ...Buffer.from('SECRET-DATA!!')] })], ['色の表に隠したデータ', jpeg({ extra: [0xff, 0xc4, 0, 40, 0, ...new Array(16).fill(0), ...new Array(21).fill(65)] })],
+      ['間隔の指定に隠したデータ', jpeg({ extra: [0xff, 0xdd, 0, 20, ...new Array(18).fill(65)] })], ['細かい区切りの繰り返し', jpeg({ extra: Array.from({ length: 5000 }, () => [0xff, 0xdd, 0, 4, 0, 1]).flat() })],
     ];
     for (const [name, image] of bad) {
       const res = await app.upload({ images: [image, thumb()] });

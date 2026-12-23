@@ -37,30 +37,59 @@ export function currentCards(personId: string): Card[] {
   return now.length ? now : cards.slice(0, 1);
 }
 
-// 照合用の文字列は作るのに手間がかかるので、名刺の版が変わるまで使い回す
-const folded = new WeakMap<object, string[]>();
-function texts(target: Card | Person): string[] {
-  const saved = folded.get(target);
-  if (saved) return saved;
-  const list =
-    'data' in target
-      ? [target.data.ja, target.data.en].flatMap((s) => [s.name, s.company, s.department.join(''), s.title, s.address]).concat(target.data.companyKana, target.data.phones.map((p) => p.value.replace(/\D/g, '')), target.data.emails, target.data.urls, target.data.rawText)
-      : [target.name, target.kana, target.romaji];
-  const result = list.map(fold);
-  folded.set(target, result);
-  return result;
+/** 名刺の中の、検索の対象。label が空なら、一覧の行に見えている項目 */
+interface Field {
+  label: string;
+  /** 見せる文字と、照合用の形 */
+  parts: [string, string][];
 }
+// 照合用の文字列は作るのに手間がかかるので、名刺の版が変わるまで使い回す
+const fields = new WeakMap<Card, Field[]>();
+function fieldsOf(card: Card): Field[] {
+  const saved = fields.get(card);
+  if (saved) return saved;
+  const { ja, en, phones, emails, urls, companyKana, rawText } = card.data, sides = [ja, en], part = (v: string): [string, string] => [v, fold(v)];
+  const list: Field[] = [
+    { label: '', parts: [...sides.flatMap((s) => [s.name, s.company, s.department.join(''), s.title]), companyKana].map(part) },
+    { label: '電話', parts: phones.map((p) => [p.value, p.value.normalize('NFKC').replace(/\D/g, '')]) },
+    { label: 'メール', parts: emails.map(part) },
+    { label: '住所', parts: sides.map((s) => part(s.address)) },
+    { label: 'URL', parts: urls.map(part) },
+    { label: '名刺の全文', parts: rawText.split('\n').map(part) },
+  ];
+  fields.set(card, list);
+  return list;
+}
+const names = new WeakMap<Person, string[]>();
+const namesOf = (p: Person): string[] => { let v = names.get(p); if (!v) names.set(p, (v = [p.name, p.kana, p.romaji].map(fold))); return v; };
 
-function hitOf(person: Person, cards: Card[], query: string): string | null {
-  if (!query) return '';
-  const has = (v: string) => v.includes(query);
-  if (texts(person).some(has)) return '';
-  const card = cards.find((c) => texts(c).some(has));
-  if (card) return card.isCurrent ? '' : `過去の名刺に一致: ${shortCompany(companyOf(card))} ${titleOf(card)}`;
-  const line = person.memo.split('\n').find((l) => fold(l).includes(query));
+/** 言葉が見つかった場所。行に見えていれば空文字、見つからなければ null */
+function placeOf(person: Person, cards: Card[], word: string): string | null {
+  const has = (v: string) => v.includes(word);
+  if (namesOf(person).some(has)) return '';
+  const now = cards.filter((c) => c.isCurrent).map(fieldsOf);
+  for (let i = 0; i < 6; i++) for (const list of now) {
+    const { label, parts } = list[i]!, part = parts.find(([, key]) => has(key));
+    if (part) return label && `${label}に一致: ${part[0].trim().slice(0, 60)}`;
+  }
+  const old = cards.find((c) => !c.isCurrent && fieldsOf(c).some((f) => f.parts.some(([, key]) => has(key))));
+  if (old) return `過去の名刺に一致: ${shortCompany(companyOf(old))} ${titleOf(old)}`;
+  const line = person.memo.split('\n').find((l) => fold(l).includes(word));
   if (line) return `メモに一致: ${line.trim().slice(0, 60)}`;
   return [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].some((t) => has(fold(t))) ? 'タグに一致' : null;
 }
+
+/** 空白で区切った言葉が、すべて見つかる人だけを残す */
+export function hitOf(person: Person, cards: Card[], words: string[]): string | null {
+  let hit = '';
+  for (const word of words) {
+    const place = placeOf(person, cards, word);
+    if (place === null) return null;
+    hit ||= place;
+  }
+  return hit;
+}
+export const wordsOf = (query: string): string[] => query.split(/\s+/).map(fold).filter(Boolean);
 
 const RANKS = [/会長|社長|代表|取締役|理事|所長|院長|店主|オーナー|弁護士|税理士|会計士|CEO|CTO|CFO|COO|President|Founder|Partner/i, /本部長|執行役員|事業部長|Vice President|VP/i, /(?<!副)部長|支店長|工場長|教頭|General Manager|Director|Head/i, /副部長|次長|室長|副編集長|編集長/, /課長|マネージャー|マネジャー|Manager/i, /主任|係長|リーダー|講師|Lead|Senior/i];
 const rankOf = (title: string): number => { const i = RANKS.findIndex((r) => r.test(title)); return i < 0 ? RANKS.length : i; };
@@ -97,11 +126,11 @@ export interface Listing {
 }
 
 export function buildListing(group: Group): Listing {
-  const query = fold(state.query), { industry, occupation, seniority } = state.filter, byCompany = group === 'co' || group === 'dep';
+  const words = wordsOf(state.query), { industry, occupation, seniority } = state.filter, byCompany = group === 'co' || group === 'dep';
   const matched = [...state.people.values()].flatMap((person) => {
     const cards = cardsOf(person.id);
     if ((industry && person.industry !== industry) || (occupation && person.occupation !== occupation) || (seniority && !cards.some((c) => c.isCurrent && c.data.seniority === seniority))) return [];
-    const hit = hitOf(person, cards, query);
+    const hit = hitOf(person, cards, words);
     return hit === null ? [] : [{ person, hit }];
   });
   // 会社でまとめるときは、兼務している人を両方の会社に出す

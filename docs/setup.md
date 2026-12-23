@@ -72,30 +72,31 @@ npm run release
 
 ## 5. 入口に鍵をかける
 
-Cloudflareの画面で、Zero Trustを開きます。
+**5-1. ログイン方法を用意する**
+[Cloudflareの画面](https://dash.cloudflare.com/)で Zero Trust → Integrations → Identity providers を開き、「Passkeys」を追加する。「One-time PIN」（メールの確認コード）も入っていることを確かめる。
 
-**ログイン方法**（Integrations → Identity providers）
-1. 「Passkeys」を追加する
-2. 「One-time PIN」が入っていることを確かめる（予備。最初のパスキー登録にも使う）
+**5-2. アプリの前に鍵を置く**
+Workers & Pages → `meishi` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic**、ポリシーはひとまず「Cloudflare account」にして「Apply Access」を押す。
 
-**アプリ**（Access controls → Applications → Create new application → Self-hosted and private）
+**5-3. 入れる人を自分だけにする**
+Zero Trust → Access controls → Applications で、いまできたアプリの編集を開き、次のとおりにする。
 
 | 項目 | 設定 |
 |---|---|
-| 公開ホスト名 | 4で表示されたアドレス（パスは空欄） |
-| ポリシー | **1つだけ**。Allow、対象は Emails、値は自分のメールアドレス |
-| ログイン方法 | Passkeys と One-time PIN |
+| ポリシー | **1つだけ**にする。Allow、対象は Emails、値は自分のメールアドレス。5-2でできたポリシーは外す |
+| Login methods | Passkeys と One-time PIN |
 | Session Duration | 1 week |
-| Cookie: HTTP Only | **オン**（最初はオフ） |
-| Cookie: SameSite | **Lax** |
-| Cookie: Binding Cookie | **オン** |
+| Cookie settings の HTTP Only | **オン**（最初はオフ） |
+| Cookie settings の SameSite | **Lax** |
+| Cookie settings の Binding Cookie | **オン** |
 | CORS | 何も許可しない（最初のまま） |
 
 BypassやService Authのポリシーは作らないでください。
 
-作ったアプリを開き、Additional settings の「Application Audience (AUD) Tag」を控えます。
+同じ画面の Additional settings にある「Application Audience (AUD) Tag」を控えます。
 
-**全体のセッション**（Settings → Authentication → Global session timeout）も 1 week にします。
+**5-4. 確認の間隔をそろえる**
+Zero Trust → Access controls → Access settings で、global session duration を 1 week にする。最初は24時間なので、変えないと毎日ログインを求められることがあります。
 
 ## 6. 秘密情報を入れる
 
@@ -126,7 +127,7 @@ npx wrangler secret put ANTHROPIC_API_KEY
 
 ## 7. iPhoneに入れる
 
-1. Safariでアドレスを開き、メールの確認コードでログインし、案内に沿ってパスキーを登録する
+1. Safariでアドレスを開き、「Sign in with a passkey」→「Don't have a passkey? Set one up」と進み、メールの確認コードで本人確認をして、パスキーを登録する
 2. 共有ボタン → ホーム画面に追加 →「Webアプリとして開く」をオンにして追加
 3. ホーム画面から開き、もう一度パスキーでログインする
 
@@ -156,5 +157,5 @@ npm run release
 | 「つながりませんでした」が続く | チーム名の綴り（ACCESS_TEAM_DOMAIN） |
 | 読み取りが「キーが正しくありません」 | ANTHROPIC_API_KEY を入れ直す |
 | 読み取りが「残高が足りません」 | Claude Consoleのクレジットと、支出の上限 |
-| 端末をなくした | Zero Trust → アプリ → **Revoke existing tokens**。続けてパスキーも削除する |
+| 端末をなくした | Zero Trust → Access controls → Applications → アプリ → **Revoke existing tokens**。続けて Team & Resources → Users で、パスキーも削除する |
 | 誤って消した | ゴミ箱から戻す。それでもだめなら、7日以内なら `npx wrangler d1 time-travel` でデータを戻せる（画像は戻らない） |

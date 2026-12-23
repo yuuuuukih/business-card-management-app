@@ -32,11 +32,13 @@ export interface App {
   upload: (opts?: { id?: string; receivedOn?: string | null; images?: Uint8Array[]; raw?: Uint8Array }) => Promise<{ status: number; body: any }>;
   db: (sql: string, ...args: unknown[]) => Promise<any[]>;
   objects: () => Promise<string[]>;
+  /** まだ登録していない名刺を、最後のページまで */
+  open: () => Promise<Card[]>;
   settle: (id: string, status?: string) => Promise<Card>;
   stop: () => Promise<void>;
 }
 
-export async function startApp(vars: Record<string, string | undefined> = {}, opts: { queue?: boolean } = {}): Promise<App> {
+export async function startApp(vars: Record<string, string | undefined> = {}, opts: { queue?: boolean; sender?: boolean } = {}): Promise<App> {
   const ai: App['ai'] = { calls: [], reply: () => ({ json: aiMessage(aiCard()) }) };
   const jwks: App['jwks'] = { calls: 0, fail: false, keys: [jwk] };
   const logs: string[] = [];
@@ -51,6 +53,7 @@ export async function startApp(vars: Record<string, string | undefined> = {}, op
     modules: [{ type: 'ESModule', path: 'index.js', contents: readFileSync('build/worker/index.js', 'utf8') }],
     bindings: { ...(workerOptions.bindings as object), ...bindings },
     queueConsumers: opts.queue === false ? {} : workerOptions.queueConsumers,
+    ...(opts.sender === false ? { queueProducers: {} } : {}), // 読み取りを頼めない状態をまねる
     handleStructuredLogs: ({ message }: { message: string }) => { logs.push(message); },
     outboundService: async (request: any) => {
       const url = new URL(request.url);
@@ -99,10 +102,19 @@ export async function startApp(vars: Record<string, string | undefined> = {}, op
     },
     db: async (sql, ...args) => (await DB.prepare(sql).bind(...args).all()).results as any[],
     objects: async () => (await (await mf.getR2Bucket('IMAGES')).list({ limit: 1000 })).objects.map((o) => o.key),
+    open: async () => {
+      const items: Card[] = [];
+      for (let after = ''; ; ) {
+        const { body } = await app.call('GET', `/api/open${after}`);
+        items.push(...body.items);
+        if (!body.next) return items;
+        after = `?after=${body.next}`;
+      }
+    },
     settle: async (id, status = 'review') => {
       for (let i = 0; i < 200; i++) {
         const row = (await app.db('SELECT status FROM cards WHERE id = ?', id))[0];
-        if (row?.status === status) return (await app.call('GET', '/api/open')).body.items.find((c: Card) => c.id === id);
+        if (row?.status === status) return (await app.open()).find((c) => c.id === id)!;
         await new Promise((f) => setTimeout(f, 50));
       }
       throw new Error(`${status} になりませんでした: ${JSON.stringify(await app.db('SELECT status, error_code, attempts FROM cards WHERE id = ?', id))}`);

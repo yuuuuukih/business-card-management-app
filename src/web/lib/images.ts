@@ -3,7 +3,8 @@ import type { ImageSide } from '../../shared/model';
 import { api } from './api';
 
 // 名刺の画像はメモリーにだけ置き、古いものから捨てる。端末の保存領域には書かない
-const LIMIT = 400;
+const LIMITS = { thumb: 1000, full: 30 };
+const isThumb = (key: string) => key.endsWith('-thumb');
 const urls = new Map<string, string>();
 const loading = new Map<string, Promise<string>>();
 
@@ -23,8 +24,9 @@ async function load(cardId: string, side: ImageSide): Promise<string> {
   const job = api.image(cardId, side).then((blob) => {
     const url = URL.createObjectURL(blob);
     urls.set(key, url);
-    if (urls.size > LIMIT) {
-      const [oldest, oldUrl] = urls.entries().next().value!;
+    const same = [...urls].filter(([k]) => isThumb(k) === isThumb(key));
+    if (same.length > LIMITS[isThumb(key) ? 'thumb' : 'full']) {
+      const [oldest, oldUrl] = same[0]!;
       URL.revokeObjectURL(oldUrl);
       urls.delete(oldest);
     }

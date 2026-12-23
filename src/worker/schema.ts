@@ -24,9 +24,9 @@ export const cardData = z.strictObject({
   phones: z
     .array(z.strictObject({ kind: z.enum(PHONE_KINDS), value: line(LIMITS.phone) }))
     .max(LIMITS.phones * 2)
-    .transform((v) => v.map((p) => ({ ...p, value: p.value.replace(/[^0-9０-９+＋\-ー－‐() （）.#*a-zA-Z ]/g, '') })).filter((p) => /[0-9０-９]/.test(p.value)).slice(0, LIMITS.phones)),
-  emails: z.array(line(LIMITS.email)).max(LIMITS.emails * 3).transform((v) => v.filter(isEmail).slice(0, LIMITS.emails)),
-  urls: z.array(line(LIMITS.url)).max(LIMITS.urls * 3).transform((v) => v.map(safeUrl).filter((u): u is string => u !== null).slice(0, LIMITS.urls)),
+    .transform((v) => v.map((p) => ({ ...p, value: p.value.replace(/[^0-9０-９+＋\-ー－‐() （）.#*a-zA-Z 内線]/g, '') })).filter((p) => /[0-9０-９]/.test(p.value)).slice(0, LIMITS.phones)),
+  emails: z.array(line(LIMITS.email)).max(LIMITS.emails * 3).transform((v) => v.map((e) => e.normalize('NFKC').trim()).filter(isEmail).slice(0, LIMITS.emails)),
+  urls: z.array(line(LIMITS.url)).max(LIMITS.urls * 3).transform((v) => v.map((u) => safeUrl(u.normalize('NFKC'))).filter((u): u is string => u !== null).slice(0, LIMITS.urls)),
   seniority: z.enum(SENIORITIES),
   industry: z.enum(INDUSTRIES),
   occupation: z.enum(OCCUPATIONS),
@@ -79,4 +79,6 @@ export const fileRequest = z.discriminatedUnion('mode', [
 ]);
 
 export const splitRequest = z.strictObject({ version, personId: uuid, person: z.strictObject(personFields) });
+/** 人どうしをまとめる。into が残る人 */
+export const mergeRequest = z.strictObject({ version, into: uuid, intoVersion: version });
 export const versionOnly = z.strictObject({ version });

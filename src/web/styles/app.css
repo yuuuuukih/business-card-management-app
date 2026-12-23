@@ -101,3 +101,5 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .got small{display:block;font-size:13px;opacity:.85;font-weight:400}.edit-crop{position:absolute;inset:0;background:var(--bg);z-index:3}.res img{width:100%;border-radius:8px;display:block;box-shadow:0 10px 30px var(--gs)}.res img.t{width:56%;margin:auto}
 .cv{z-index:3}.cv>video{background:#120d11}.bar .o,.bar .pill{flex:none}.case .ghost{margin-top:2px}.opt span svg{margin:0}
 @media(min-width:600px){.app{--st:0px;--sb:0px}}
+.f textarea.lines{min-height:0;resize:none}.choose{margin-top:14px}.case .pick{padding:0 0 4px;margin:0 -2px}.case .pick button{background:var(--fill)}
+.unsaved{text-align:start;display:grid;gap:14px;max-height:52vh;overflow-y:auto;width:100%}.unsaved section{background:var(--pn);border-radius:22px;padding:16px;color:var(--ink)}.unsaved h2{font-size:16px;line-height:1.45}.unsaved section p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;margin:8px 0 12px;-webkit-user-select:text;user-select:text}.unsaved .note{padding:0}

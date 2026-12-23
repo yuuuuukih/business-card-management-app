@@ -50,7 +50,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
   const names = (rows: Row[]) => rows.slice(0, 3).map((r) => r.person.name.split(/[ 　]/)[0]).join('、') + (rows.length > 3 ? ' ほか' : '');
   const role = (r: Row) => (r.card && roleOf(r.card)) || '役職の記載なし', below = (r: Row) => (r.card && [...departmentOf(r.card).slice(1), titleOf(r.card)].filter(Boolean).join(' ')) || '役職の記載なし';
   const section = (s: Section) => (
-    <Fold key={s.key} open={isOpen(s.key, start)} onToggle={() => toggle(s.key, start)} look={companies === null ? 'flat' : 'bx'} title={s.title} count={s.rows.length} {...(companies === null ? {} : { note: names(s.rows) })}>
+    <Fold key={s.key} open={isOpen(s.key, start)} onToggle={() => toggle(s.key, start)} look={companies === null ? 'flat' : 'bx'} title={s.title} count={s.rows.length} {...(companies === null && isOpen(s.key, start) ? {} : { note: names(s.rows) })}>
       {s.children ? s.children.map((d) => <Fold key={d.key} open={isOpen(d.key, true)} onToggle={() => toggle(d.key, true)} look="sub" title={d.title} count={d.rows.length}>{list(d.rows, below)}</Fold>) : list(s.rows, companies === null ? undefined : role)}
     </Fold>
   );

@@ -10,7 +10,7 @@ export class ApiError extends Error {
 let onSignedOut: () => void = () => {};
 export const whenSignedOut = (fn: () => void) => { onSignedOut = fn; };
 
-async function send(method: string, path: string, init: { body?: BodyInit; type?: string; signal?: AbortSignal } = {}): Promise<Response> {
+async function send(method: string, path: string, init: { body?: BodyInit; type?: string; signal?: AbortSignal; keepalive?: boolean } = {}): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -22,6 +22,8 @@ async function send(method: string, path: string, init: { body?: BodyInit; type?
       credentials: 'same-origin',
       redirect: 'manual',
       signal: init.signal ?? null,
+      // 画面を閉じても送り終える。ブラウザーの上限（64KB）を超える本文には使えない
+      keepalive: init.keepalive === true && new Blob([init.body as string]).size < 60_000,
     });
   } catch {
     throw new ApiError(0, 'offline');
@@ -37,7 +39,7 @@ async function send(method: string, path: string, init: { body?: BodyInit; type?
   return res;
 }
 
-const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body === undefined ? {} : { body: JSON.stringify(body), type: 'application/json' })).json() as Promise<T>;
+const call = async <T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> => (await send(method, path, body === undefined ? {} : { body: JSON.stringify(body), type: 'application/json', keepalive })).json() as Promise<T>;
 
 async function everything<T>(path: string): Promise<T[]> {
   const items: T[] = [];
@@ -58,20 +60,24 @@ export interface TrashItem {
   version: number;
 }
 type PersonInput = Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'>;
+export type PersonPatch = Partial<PersonInput & { memo: string }>;
 
 export const api = {
   people: () => everything<Person>('/api/people'),
   cards: () => everything<Card>('/api/cards'),
-  open: async () => (await call<{ items: Card[] }>('GET', '/api/open')).items,
+  open: () => everything<Card>('/api/open'),
   upload: async (id: string, receivedOn: string | null, images: Uint8Array[]) => (await send('POST', '/api/cards', { body: encodeUpload({ id, receivedOn }, images) as Uint8Array<ArrayBuffer>, type: 'application/octet-stream' })).json() as Promise<Card>,
   image: async (id: string, side: ImageSide, signal?: AbortSignal) => (await send('GET', `/api/cards/${id}/image/${side}`, signal ? { signal } : {})).blob(),
   patchCard: (c: Card, patch: { data?: CardData; receivedOn?: string | null; isCurrent?: boolean }) => call<Card>('PATCH', `/api/cards/${c.id}`, { version: c.version, ...patch }),
-  patchPerson: (p: Person, patch: Partial<PersonInput & { memo: string }>) => call<Person>('PATCH', `/api/people/${p.id}`, { version: p.version, ...patch }),
+  patchPerson: (p: Person, patch: PersonPatch, keepalive = false) => call<Person>('PATCH', `/api/people/${p.id}`, { version: p.version, ...patch }, keepalive),
+  /** from の名刺とメモを into に移し、from を消す */
+  mergePeople: (from: Person, into: Person) => call<Person>('POST', `/api/people/${from.id}/merge`, { version: from.version, into: into.id, intoVersion: into.version }),
   fileNew: (c: Card, personId: string, person: PersonInput) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/file`, { mode: 'new', version: c.version, personId, person, data: c.data }),
   merge: (c: Card, personId: string, isCurrent: boolean, pastCardIds: string[]) => call<{ card: Card; person: Person; madePast: string[] }>('POST', `/api/cards/${c.id}/file`, { mode: 'merge', version: c.version, personId, data: c.data, isCurrent, pastCardIds }),
   unfile: (c: Card) => call<{ card: Card; removedPersonId: string | null; restored: string[] }>('POST', `/api/cards/${c.id}/unfile`, { version: c.version }),
   split: (c: Card, personId: string, person: PersonInput) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/split`, { version: c.version, personId, person }),
   retry: (c: Card) => call<Card>('POST', `/api/cards/${c.id}/retry`, { version: c.version }),
+  manual: (c: Card) => call<Card>('POST', `/api/cards/${c.id}/manual`, { version: c.version }),
   trashCard: (c: Card) => call('DELETE', `/api/cards/${c.id}`, { version: c.version }),
   trashPerson: (p: Person) => call('DELETE', `/api/people/${p.id}`, { version: p.version }),
   trash: async () => (await call<{ items: TrashItem[] }>('GET', '/api/trash')).items.sort((a, b) => b.deletedAt - a.deletedAt),
@@ -96,4 +102,6 @@ export const READ_ERRORS: Record<string, string> = {
   ai_unreachable: 'Claude APIにつながりませんでした',
   ai_refused: 'この画像は読み取りを断られました',
   image_missing: '画像が見つかりません',
+  stalled: '読み取りが途中で止まりました',
+  gave_up: '3回試しましたが、読み取れませんでした',
 };

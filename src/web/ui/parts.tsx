@@ -200,6 +200,9 @@ export function Fold({ open, onToggle, look, title, note, count, children }: { o
   );
 }
 
+/** 書きかけの内容があるページが、戻る前に確かめるための差し込み口。true を返すと、その場に留まる */
+export const leave: { ask: (() => boolean) | null } = { ask: null };
+
 /** 重なるページ。上の層は右から入り、右へのスワイプか「戻る」で出ていく */
 export function useStack(depth: number, onBack: () => void) {
   const box = useRef<HTMLDivElement>(null), seen = useRef(depth), timer = useRef(0), busy = useRef(false);
@@ -223,6 +226,7 @@ export function useStack(depth: number, onBack: () => void) {
   /** 右へ送り出してから、実際に1つ戻る */
   const back = () => {
     if (busy.current || !box.current) return;
+    if (leave.ask?.()) { set(0, true); after(rest); return; }
     busy.current = true;
     box.current.classList.remove('rest');
     void box.current.offsetWidth;

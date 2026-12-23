@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { findCandidates } from '../src/shared/match';
+import { findCandidates, indexPeople } from '../src/shared/match';
 import type { Card, CardData, Person } from '../src/shared/model';
-import { cleanLine, compareReading, fold, isEmail, safeUrl, shortCompany, telDigits } from '../src/shared/text';
+import { cleanLine, compareReading, fold, isEmail, kanaToRomaji, looseRomaji, safeUrl, shortCompany, telDigits } from '../src/shared/text';
 import { aiCard } from './harness';
 
 const card = (over: Partial<CardData> = {}, id = 'c'): Card => ({ id, personId: null, status: 'review', error: null, receivedOn: null, capturedAt: 0, isCurrent: true, hasBack: false, data: aiCard(over), updatedAt: 0, version: 1 });
 const who = (name: string, over: Partial<Person> = {}): Person => ({ id: 'p', name, kana: '', romaji: '', industry: 'IT', occupation: '営業', memo: '', createdAt: 0, updatedAt: 0, version: 1, ...over });
 const side = (name: string, company = '別の会社') => ({ name, company, department: [], title: '', address: '' });
 const quiet = { emails: [], phones: [], en: side('', '') };
-const match = (a: Partial<CardData>, b: Partial<CardData>, name = '別 人') => findCandidates(card({ ...quiet, ...a }), [who(name)], () => [card({ ...quiet, ...b }, 'old')])[0]?.evidence;
+const match = (a: Partial<CardData>, b: Partial<CardData>, name = '別 人') => findCandidates(card({ ...quiet, ...a }), indexPeople([who(name)], () => [card({ ...quiet, ...b }, 'old')]))[0]?.evidence;
 
 describe('同じ人かもしれない名刺を見つける', () => {
   test('字体、空白、全角半角の違いがあっても、氏名で見つかる', () => {
@@ -30,9 +30,30 @@ describe('同じ人かもしれない名刺を見つける', () => {
     assert.deepEqual(match({ ja: side('甲 一', '株式会社みほん'), phones: tel('03-0000-0001'), emails: ['a@example.com'] }, { ja: side('甲 一', 'みほん'), phones: tel('03 0000 0001'), emails: [] }), { name: 'same', email: 'none', phone: 'same', company: 'same' });
     assert.deepEqual(match({ ja: side('甲 一', 'みほん'), phones: tel('03-0000-0001'), emails: ['a@example.com'] }, { ja: side('甲 一', 'べつの'), phones: tel('03-0000-0002'), emails: ['b@example.com'] }), { name: 'same', email: 'diff', phone: 'diff', company: 'diff' });
   });
+  test('日本語だけの名刺と英語だけの名刺を、よみとローマ字で結び付ける。漢字が違う同音の人は結び付けない', () => {
+    const jp = { ja: side('佐藤 光一'), kana: 'さとう こういち' }, en = { ja: side(''), kana: '', en: side('Koichi Satoh') };
+    assert.equal(match(jp, en, 'Koichi Satoh')?.name, 'same');
+    assert.equal(match(en, jp, '佐藤 光一')?.name, 'same');
+    assert.equal(match(jp, { ja: side('佐藤 浩一'), kana: 'さとう こういち' }, '佐藤 浩一'), undefined);
+  });
+  test('携帯の番号は、名刺での呼び方が違っても手がかりにする', () => {
+    const tel = (kind: '代表' | 'その他' | 'FAX', value: string) => [{ kind, value }];
+    assert.equal(match({ ja: side('新姓 花子'), phones: tel('その他', '090-0000-0001') }, { ja: side('旧姓 花子'), phones: tel('代表', '09000000001') })?.phone, 'same');
+    assert.equal(match({ ja: side('甲 一'), phones: tel('FAX', '090-0000-0001') }, { ja: side('乙 二'), phones: tel('FAX', '09000000001') }), undefined);
+  });
+  test('同じ氏名の人が何人いても、すべて候補に出す', () => {
+    const people = [who('佐藤 健', { id: 'a' }), who('佐藤 健', { id: 'b' }), who('別 人', { id: 'c' })];
+    assert.deepEqual(findCandidates(card({ ...quiet, ja: side('佐藤 健') }), indexPeople(people, () => [])).map((c) => c.person.id).sort(), ['a', 'b']);
+  });
+  test('300人と300枚でも、すぐ終わる', () => {
+    const people = Array.from({ length: 300 }, (_, i) => who(`人${i}`, { id: String(i) })), own = new Map(people.map((p, i) => [p.id, [card({ ja: side(`人${i}`), emails: [`u${i}@example.com`] })]]));
+    const t = performance.now(), index = indexPeople(people, (id) => own.get(id)!);
+    for (let i = 0; i < 300; i++) assert.equal(findCandidates(card({ ...quiet, ja: side(`人${i}`) }), index).length, 1);
+    assert.ok(performance.now() - t < 300, `${performance.now() - t}ミリ秒`);
+  });
   test('氏名が空の名刺どうしを、同じ人と見なさない', () => {
     assert.equal(match({ ja: side('') }, { ja: side('') }), undefined);
-    assert.equal(findCandidates(card({ ...quiet, ja: side('') }), [who('')], () => []).length, 0);
+    assert.equal(findCandidates(card({ ...quiet, ja: side('') }), indexPeople([who('')], () => [])).length, 0);
   });
 });
 
@@ -50,9 +71,23 @@ describe('文字の扱い', () => {
     assert.equal(telDigits('０３－１２３４－５６７８'), '0312345678');
     assert.equal(telDigits('+81 (0)3-1234-5678'), '+81312345678');
   });
+  test('内線の番号は、かける番号に含めない', () => {
+    for (const v of ['03-1234-5678 (内線 123)', '03-1234-5678 内線123', '03-1234-5678 ext.123', '03-1234-5678 x123', '03-1234-5678 #123', '(03)1234-5678']) assert.equal(telDigits(v), '0312345678', v);
+    assert.equal(telDigits('内線 123'), '');
+  });
+  test('よみをローマ字にし、書き方の揺れをなくす', () => {
+    const same = (kana: string, ...romaji: string[]) => { for (const r of romaji) assert.equal(looseRomaji(kanaToRomaji(kana)), looseRomaji(r), `${kana} / ${r}`); };
+    same('さとう', 'sato', 'satou', 'satoh');
+    same('おおの', 'ono', 'ohno', 'oono');
+    same('なんば', 'namba', 'nanba');
+    same('りょうへい', 'ryohei', 'ryouhei');
+    same('はっちょう', 'hatcho', 'hacchou');
+    same('ジュンイチ', 'junichi');
+    same('いのうえ', 'inoue');
+  });
   test('絵文字の途中で切らない', () => assert.equal(cleanLine('あ😀', 2), 'あ'));
   test('会社名から法人の種類を外す', () => {
-    for (const [a, b] of [['株式会社みほん', 'みほん'], ['みほん（株）', 'みほん'], ['一般社団法人 みほん', 'みほん'], ['㈱みほん', 'みほん'], ['株式会社', '株式会社']] as const) assert.equal(shortCompany(a), b);
+    for (const [a, b] of [['株式会社みほん', 'みほん'], ['みほん（株）', 'みほん'], ['一般社団法人 みほん', 'みほん'], ['㈱みほん', 'みほん'], ['株式会社', '株式会社'], ['監査法人みほん', '監査法人みほん'], ['学校法人みほん学園', '学校法人みほん学園'], ['株式会社法人営業サポート', '法人営業サポート'], ['特定非営利活動法人みほん', 'みほん'], ['公益財団法人みほん', 'みほん']] as const) assert.equal(shortCompany(a), b);
   });
   test('並べ替えは、かなが先、英字が後', () => assert.deepEqual(['zoo', 'かとう', 'Alpha', 'あおば'].sort(compareReading), ['あおば', 'かとう', 'Alpha', 'zoo']));
   test('照合用の形は、何度かけても同じ', () => { for (const v of ['髙橋　ケン', 'Ｋen-Ｔaro', '𠮷野']) assert.equal(fold(fold(v)), fold(v)); });

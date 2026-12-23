@@ -175,7 +175,7 @@ test('メモは自動で保存され、読み直しても残る。通信が切�
   await expect(page.getByText('保存しました')).toBeVisible();
   dev.session.offline = true;
   await memo.fill('電波がないときのメモ');
-  await expect(page.getByText('保存できていません')).toBeVisible();
+  await expect(page.getByText('保存できていません', { exact: true })).toBeVisible();
   await expect(memo).toHaveValue('電波がないときのメモ');
   dev.session.offline = false;
   await expect(page.getByText('保存しました')).toBeVisible({ timeout: 12_000 });

@@ -7,24 +7,28 @@ import { HttpError } from './http';
 const PERSON_JSON = `json_object('id', id, 'name', name, 'kana', kana, 'romaji', romaji, 'industry', industry, 'occupation', occupation, 'memo', memo, 'createdAt', created_at, 'updatedAt', updated_at, 'version', version)`;
 const CARD_JSON = `json_object('id', id, 'personId', person_id, 'status', status, 'error', error_code, 'receivedOn', received_on, 'capturedAt', captured_at, 'isCurrent', json(iif(is_current, 'true', 'false')), 'hasBack', json(iif(has_back, 'true', 'false')), 'data', json(data), 'updatedAt', updated_at, 'version', version)`;
 
-type Kind = 'people' | 'cards';
-const TABLE = { people: 'people', cards: 'cards' } as const;
-const SHAPE = { people: PERSON_JSON, cards: CARD_JSON } as const;
+const SOURCE = {
+  people: `SELECT id, ${PERSON_JSON} AS j FROM people WHERE deleted_at IS NULL`,
+  cards: `SELECT id, ${CARD_JSON} AS j FROM cards WHERE deleted_at IS NULL AND status <> 'uploading'`,
+  /** まだ登録していない名刺（読み取り中、確認待ち、失敗） */
+  open: `SELECT id, ${CARD_JSON} AS j FROM cards WHERE deleted_at IS NULL AND status IN ('queued', 'reading', 'review', 'failed')`,
+} as const;
 
-/** 一覧を1ページ分、JSONの文字列で返す */
-export async function listPage(env: Env, kind: Kind, after: string, limit: number): Promise<string> {
-  const { results } = await env.DB.prepare(`SELECT id, ${SHAPE[kind]} AS j FROM ${TABLE[kind]} WHERE id > ?1 AND deleted_at IS NULL${kind === 'cards' ? " AND status <> 'uploading'" : ''} ORDER BY id LIMIT ?2`)
-    .bind(after, limit + 1)
-    .all<{ id: string; j: string }>();
-  const page = results.slice(0, limit);
-  const next = results.length > limit ? page[page.length - 1]!.id : null;
-  return `{"items":[${page.map((r) => r.j).join(',')}],"next":${JSON.stringify(next)}}`;
-}
+/** 1ページの文字数の目安。長いメモが並んでも、1回のCPU時間に収まるようにする */
+const PAGE_CHARS = 120_000;
 
-/** まだ登録していない名刺（読み取り中、確認待ち、失敗） */
-export async function listOpen(env: Env): Promise<string> {
-  const { results } = await env.DB.prepare(`SELECT ${CARD_JSON} AS j FROM cards WHERE status IN ('queued', 'reading', 'review', 'failed') AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 500`).all<{ j: string }>();
-  return `{"items":[${results.map((r) => r.j).join(',')}]}`;
+/** 一覧を1ページ分、JSONの文字列で返す。件数か文字数の、先に達したほうで区切る */
+export async function listPage(env: Env, kind: keyof typeof SOURCE, after: string, limit: number): Promise<string> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, j, n FROM (
+       SELECT id, j, count(*) OVER () AS n, row_number() OVER (ORDER BY id) AS i, sum(length(j)) OVER (ORDER BY id) AS total
+       FROM (${SOURCE[kind]} AND id > ?1 ORDER BY id LIMIT ?2)
+     ) WHERE i = 1 OR (i < ?2 AND total <= ?3) ORDER BY id`,
+  )
+    .bind(after, limit + 1, PAGE_CHARS)
+    .all<{ id: string; j: string; n: number }>();
+  const last = results[results.length - 1], next = last && last.n > results.length ? last.id : null;
+  return `{"items":[${results.map((r) => r.j).join(',')}],"next":${JSON.stringify(next)}}`;
 }
 
 export async function getCard(env: Env, id: string): Promise<Card> {

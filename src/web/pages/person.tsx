@@ -2,13 +2,14 @@ import type { ComponentChildren, CSSProperties } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { INDUSTRIES, LIMITS, OCCUPATIONS, SENIORITIES } from '../../shared/constants';
 import type { Card, Person } from '../../shared/model';
-import { shortCompany } from '../../shared/text';
-import { removeCard, removePerson } from '../actions';
+import { compareReading, fold, shortCompany } from '../../shared/text';
+import { joinPeople, removeCard, removePerson } from '../actions';
 import { api } from '../lib/api';
 import { mailLink, mapLink, telLink, webLink } from '../lib/links';
-import { companyOf, dayText, roleOf, titleOf } from '../lib/listing';
-import { attempt, cardsOf, put, state, toast, update } from '../store';
-import { CardFace, hueOf } from '../ui/cards';
+import { companyOf, currentCards, dayText, hitOf, roleOf, titleOf, wordsOf } from '../lib/listing';
+import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
+import { attempt, cardsOf, editPerson, put, state, toast, update } from '../store';
+import { CardFace, hueOf, PersonRow } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, Confirm, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 
@@ -20,31 +21,12 @@ function Line({ label, value, icon = 'copy', href }: { label: string; value: str
   return href ? <a class="kv" href={href} {...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{inner}</a> : <button type="button" class="kv" onClick={() => void copy(value)}>{inner}</button>;
 }
 
-/** 入力が止まったら保存する。保存できるまで、書いた文字は画面に残す */
+/** 入力が止まったら保存する。保存できるまで、書いた文字は memo.ts が持ち続ける */
 function Memo({ person }: { person: Person }) {
-  const box = useRef<HTMLTextAreaElement>(null), timer = useRef(0), saving = useRef(false), dirty = useRef(false);
-  const [note, setNote] = useState('');
-  const save = async () => {
-    clearTimeout(timer.current);
-    if (!dirty.current || saving.current) return;
-    const latest = state.people.get(person.id), text = box.current?.value;
-    if (!latest || text === undefined) return;
-    saving.current = true;
-    dirty.current = false;
-    setNote('保存しています');
-    const r = await attempt(() => api.patchPerson(latest, { memo: text }));
-    saving.current = false;
-    if (r) put({ person: r });
-    else dirty.current = true;
-    setNote(r ? '保存しました' : '保存できていません');
-    if (dirty.current) timer.current = window.setTimeout(save, 4000);
-  };
-  const onInput = () => { dirty.current = true; setNote(''); clearTimeout(timer.current); timer.current = window.setTimeout(save, 900); };
-  useEffect(() => {
-    const flush = () => { if (document.visibilityState === 'hidden') void save(); };
-    document.addEventListener('visibilitychange', flush);
-    return () => { document.removeEventListener('visibilitychange', flush); void save(); };
-  }, []);
+  const box = useRef<HTMLTextAreaElement>(null), [written, setWritten] = useState(false), [, tick] = useState(0), { id, name } = person;
+  useEffect(() => watchMemo(() => tick((n) => n + 1)), []);
+  useEffect(() => () => void flushMemo(id), []);
+  const onInput = () => { setWritten(true); writeMemo(id, name, box.current!.value); };
   const stamp = () => {
     const el = box.current!, d = new Date(), head = `${d.getMonth() + 1}/${d.getDate()} `;
     el.value = el.value ? `${head}\n${el.value}` : head;
@@ -55,8 +37,22 @@ function Memo({ person }: { person: Person }) {
   return (
     <>
       <Heading side={<button type="button" class="txt" onClick={stamp}>今日の日付を入れる</button>}>メモ</Heading>
-      <textarea ref={box} class="memo" aria-label="メモ" maxLength={LIMITS.memo} placeholder="会った場面、話したこと、好きなもの。なんでも自由に。" defaultValue={person.memo} onInput={onInput} onBlur={() => void save()} />
-      <p class="saved" role="status">{note}</p>
+      <textarea ref={box} class="memo" aria-label="メモ" maxLength={LIMITS.memo} placeholder="会った場面、話したこと、好きなもの。なんでも自由に。" defaultValue={memoOf(id)?.text ?? person.memo} onInput={onInput} onBlur={() => void flushMemo(id)} />
+      <p class="saved" role="status">{memoOf(id)?.note ?? (written ? '保存しました' : '')}</p>
+    </>
+  );
+}
+
+/** まとめる相手を探す。氏名かよみが同じ人を先に出す */
+function Choose({ person, onPick }: { person: Person; onPick: (p: Person) => void }) {
+  const [query, setQuery] = useState(''), words = wordsOf(query);
+  const near = (p: Person) => Number(fold(p.name) === fold(person.name) || (p.kana !== '' && fold(p.kana) === fold(person.kana)));
+  const list = [...state.people.values()].filter((p) => p.id !== person.id && hitOf(p, cardsOf(p.id), words) !== null).sort((a, b) => near(b) - near(a) || compareReading(fold(a.kana || a.name), fold(b.kana || b.name)));
+  return (
+    <>
+      <label class="find" for="choose"><Icon name="find" /><input id="choose" type="search" autocomplete="off" autocorrect="off" spellcheck={false} placeholder="名前、会社など" aria-label="まとめる人を探す" value={query} onInput={(e) => setQuery(e.currentTarget.value)} /></label>
+      <ul class="pnl choose">{list.slice(0, 40).map((p) => <PersonRow key={p.id} person={p} card={currentCards(p.id)[0] ?? null} hit="" onOpen={() => onPick(p)} />)}</ul>
+      {!list.length && <p class="body">見つかりません</p>}
     </>
   );
 }
@@ -64,14 +60,14 @@ function Memo({ person }: { person: Person }) {
 export function PersonPage({ id, cardId, back }: { id: string; cardId: string; back: () => void }) {
   const person = state.people.get(id), cards = cardsOf(id);
   const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
-  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [joining, setJoining] = useState(false), [other, setOther] = useState<Person | null>(null), [joined, setJoined] = useState(0), [scrolled, setScrolled] = useState(false);
   useEffect(() => { if (!person) back(); }, [!person]);
   if (!person) return null;
   const card = cards.find((c) => c.id === chosen) ?? cards[0];
 
   const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
   const patchCard = async (c: Card, patch: Parameters<typeof api.patchCard>[1]) => { const r = await attempt(() => api.patchCard(c, patch)); if (r) put({ card: r }); return r; };
-  const patchPerson = async (patch: Parameters<typeof api.patchPerson>[1]) => { const r = await attempt(() => api.patchPerson(state.people.get(id)!, patch)); if (r) put({ person: r }); };
+  const patchPerson = (patch: Parameters<typeof editPerson>[1]) => attempt(() => editPerson(id, patch));
   const split = async (c: Card) => {
     const r = await attempt(() => api.split(c, crypto.randomUUID(), { name: c.data.ja.name || c.data.en.name || person.name, kana: c.data.kana, romaji: c.data.en.name, industry: c.data.industry, occupation: c.data.occupation }));
     if (r) { put(r); setChosen(''); toast(`${r.person.name}さんとして分けました`); }
@@ -122,7 +118,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           {urls.map((v, i) => <Line key={`u${i}`} label="URL" value={v} icon="web" href={webLink(v)} />)}
           <button type="button" class="kv" onClick={() => setSheet('date')}><span>もらった日</span><b>{card.receivedOn ? dayText(card.receivedOn) : '不明'}</b><Icon name="cal" /></button>
         </div>
-        <Memo key={id} person={person} />
+        <Memo key={`${id}${joined}`} person={person} />
         <Heading side={<button type="button" class="txt" onClick={() => setSheet('tags')}>直す</button>}>タグ</Heading>
         <div class="tg"><span>{person.industry}</span><span>{person.occupation}</span><span>{card.data.seniority}</span></div>
         {cards.length > 1 && (
@@ -154,7 +150,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
   return (
     <>
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
-        {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={id} person={person} /></>}
+        {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={`${id}${joined}`} person={person} /></>}
       </div>
       <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>
       <Menu open={menu} onClose={() => setMenu(false)} items={[
@@ -166,8 +162,11 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           { text: 'この名刺を別の人に分ける', icon: 'cut' as const, onSelect: () => void split(card) },
           { text: 'この名刺だけ消す', icon: 'bin' as const, danger: true, onSelect: () => { setChosen(''); void removeCard(card); } },
         ] : []),
+        ...(state.people.size > 1 ? [{ text: 'ほかの人とまとめる', icon: 'card' as const, onSelect: () => setJoining(true) }] : []),
         { text: 'この人をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: () => setAsk(true) },
       ]} />
+      <Sheet open={joining} onClose={() => setJoining(false)} title="まとめる人を選ぶ"><Choose person={person} onPick={(p) => { setJoining(false); setOther(p); }} /></Sheet>
+      <Confirm open={other !== null} onClose={() => setOther(null)} title="同じ人としてまとめますか？" text={other ? `${other.name}さん${currentCards(other.id).slice(0, 1).map((c) => `（${shortCompany(companyOf(c)) || '会社の記載なし'}）`).join('')}の名刺${cardsOf(other.id).length}枚とメモを、${person.name}さんに移します。後で分けるときは、名刺を1枚ずつ分けます。` : ''} action="まとめる" onYes={() => { const p = other!; void joinPeople(person, p).then((ok) => { if (ok) setJoined((n) => n + 1); }); }} />
       <Confirm open={ask} onClose={() => setAsk(false)} title="ゴミ箱へ移しますか？" text={`${person.name}さんと、名刺${cards.length}枚を移します。30日のあいだは元に戻せます。`} action="ゴミ箱へ移す" onYes={async () => { if (await removePerson(person)) back(); }} />
     </>
   );

@@ -40,5 +40,6 @@ export async function requireOwner(request: Request, env: Env): Promise<void> {
   }
   // サービス用トークンや、別の用途のトークンは通さない
   if (payload.type !== 'app' || payload.common_name !== undefined || typeof payload.sub !== 'string' || payload.sub === '') throw new HttpError(403, 'forbidden');
-  if (typeof payload.email !== 'string' || payload.email.toLowerCase() !== owner) throw new HttpError(403, 'forbidden');
+  // 小文字にそろえると英字に化ける文字（K の別字など）があるので、先に半角英数字と記号だけであることを確かめる
+  if (typeof payload.email !== 'string' || !/^[\x21-\x7e]+$/.test(payload.email) || payload.email.toLowerCase() !== owner) throw new HttpError(403, 'forbidden');
 }

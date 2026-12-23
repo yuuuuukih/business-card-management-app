@@ -71,11 +71,12 @@ export async function readOne(env: Env, id: string, now: number): Promise<boolea
 
 /** 確保できなかった理由を調べ、上限や回数切れなら、画面に見えるよう失敗にする */
 async function explainSkip(env: Env, id: string, now: number, day: string, limit: number): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT status, attempts, coalesce((SELECT reads FROM usage_daily WHERE day = ?2), 0) AS reads FROM cards WHERE id = ?1 AND deleted_at IS NULL`).bind(id, day).first<{ status: string; attempts: number; reads: number }>();
-  if (!row || row.status !== 'queued') return row?.status === 'reading'; // 読み取り中の知らせは、期限が切れた頃にもう一度見る
+  const row = await env.DB.prepare(`SELECT status, attempts, lease_until, coalesce((SELECT reads FROM usage_daily WHERE day = ?2), 0) AS reads FROM cards WHERE id = ?1 AND deleted_at IS NULL`).bind(id, day).first<{ status: string; attempts: number; lease_until: number | null; reads: number }>();
+  if (!row || (row.status !== 'queued' && row.status !== 'reading')) return false;
+  if (row.status === 'reading' && (row.lease_until ?? 0) >= now) return true; // 読み取り中。期限が切れた頃にもう一度見る
   const code = row.attempts >= MAX_ATTEMPTS ? 'gave_up' : row.reads >= limit ? 'daily_limit' : null;
   if (!code) return true;
-  await env.DB.prepare(`UPDATE cards SET status = 'failed', error_code = ?2, updated_at = ?3, version = version + 1 WHERE id = ?1 AND status = 'queued'`).bind(id, code, now).run();
+  await env.DB.prepare(`UPDATE cards SET status = 'failed', error_code = ?2, lease_id = NULL, lease_until = NULL, updated_at = ?3, version = version + 1 WHERE id = ?1 AND (status = 'queued' OR (status = 'reading' AND lease_until < ?3))`).bind(id, code, now).run();
   return false;
 }
 
@@ -85,10 +86,10 @@ export async function tidy(env: Env, now: number): Promise<void> {
   const ids = async (sql: string, ...args: number[]) => (await env.DB.prepare(sql).bind(...args).all<{ id: string }>()).results.map((r) => r.id);
 
   // 1. ゴミ箱に30日入っていたものを、画像ごと消す
-  await purge(env, 'people', await ids('SELECT id FROM people WHERE deleted_at < ?1 LIMIT 15', cutoff), now);
-  await purge(env, 'cards', await ids('SELECT id FROM cards WHERE deleted_at < ?1 LIMIT 15', cutoff), now);
+  await purge(env, 'people', await ids('SELECT id FROM people WHERE deleted_at < ?1 LIMIT 15', cutoff), now, 'deleted_at < ?', cutoff);
+  await purge(env, 'cards', await ids('SELECT id FROM cards WHERE deleted_at < ?1 LIMIT 15', cutoff), now, 'deleted_at < ?', cutoff);
   // 2. 途中で止まった登録を消す
-  await purge(env, 'cards', await ids(`SELECT id FROM cards WHERE status = 'uploading' AND updated_at < ?1 LIMIT 15`, hourAgo), now);
+  await purge(env, 'cards', await ids(`SELECT id FROM cards WHERE status = 'uploading' AND updated_at < ?1 LIMIT 15`, hourAgo), now, `status = 'uploading' AND updated_at < ?`, hourAgo);
   // 3. 知らせが失われて止まっている読み取りを、画面からやり直せるようにする
   await env.DB.prepare(`UPDATE cards SET status = 'failed', error_code = 'stalled', lease_id = NULL, lease_until = NULL, updated_at = ?1, version = version + 1 WHERE status IN ('queued', 'reading') AND updated_at < ?2`).bind(now, hourAgo).run();
   // 4. 操作の記録は90日、回数の記録は400日で消す

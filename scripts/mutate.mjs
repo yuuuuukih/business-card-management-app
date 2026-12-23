@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
+// 二重に守っている条件（過去にする名刺が本人のものか、など）は、片方を外しても破れないので載せない
 const M = [
   ['access', 'src/worker/auth.ts', "algorithms: ['RS256'], ", ''],
   ['access', 'src/worker/auth.ts', 'issuer, audience, clockTolerance', 'issuer, clockTolerance'],
@@ -20,8 +21,6 @@ const M = [
   ['access', 'src/worker/guard.ts', 'if (request.headers.get(CLIENT_HEADER) !== CLIENT_VALUE)', 'if (false)'],
   ['access', 'src/worker/http.ts', "'Cache-Control': 'no-store',", ''],
   ['cards', 'src/worker/api.ts', "undo = NULL, data = coalesce", 'data = coalesce'],
-  ['cards', 'src/worker/api.ts', 'WHERE person_id = ?1 AND is_current = 1 AND deleted_at IS NULL AND id IN', 'WHERE ?1 = ?1 AND is_current = 1 AND deleted_at IS NULL AND id IN'],
-  ['cards', 'src/worker/api.ts', "?4 = 1 AND memo = '' AND", '?4 = 1 AND'],
   ['cards', 'src/worker/api.ts', "status <> 'uploading' AND deleted_at IS NULL`).bind(id).first<{ image_token", "status <> 'uploading'`).bind(id).first<{ image_token"],
   ['cards', 'src/worker/api.ts', 'AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND deleted_at IS NULL)`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number', '`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number'],
   ['cards', 'src/worker/api.ts', 'INSERT OR IGNORE INTO cards', 'INSERT OR REPLACE INTO cards'],
@@ -37,10 +36,26 @@ const M = [
   ['reading', 'src/worker/reader.ts', 'throw toReadError(error);', 'console.error(String(error)); throw toReadError(error);'],
   ['input', 'src/worker/jpeg.ts', 'at = end; // 付帯情報', 'keep.push(input.subarray(start, end)); at = end; // 付帯情報'],
   ['input', 'src/worker/jpeg.ts', 'width > maxSide || height > maxSide', 'false'],
-  ['input', 'src/worker/jpeg.ts', 'if (width || length < 11) throw bad();', 'if (length < 11) throw bad();'],
+  ['input', 'src/worker/jpeg.ts', 'if (width || length !== 8 + 3', 'if (length !== 8 + 3'],
   ['input', 'src/worker/guard.ts', "if (declared > max) throw new HttpError(413, 'too_large');", ''],
   ['input', 'src/worker/api.ts', "if (at !== bytes.length) throw new HttpError(422, 'invalid');", ''],
   ['input', 'src/worker/schema.ts', '.strictObject({ version, data: cardData', '.object({ version, data: cardData'],
+  ['input', 'src/worker/jpeg.ts', 'if (!isFrame && !isTable(marker, input.subarray(at + 2, end))) throw bad();', ''],
+  ['input', 'src/worker/jpeg.ts', 'if (++segments > 120) throw bad();', ''],
+  ['regress', 'src/worker/auth.ts', "!/^[\\x21-\\x7e]+$/.test(payload.email) || ", ''],
+  ['regress', 'src/worker/api.ts', "AND ${condition.replace('?', '?1')}`, bind", 'AND ?1 = ?1`, bind'],
+  ['regress', 'src/worker/api.ts', 'AND deleted_at IS NULL AND ${safe}`', 'AND deleted_at IS NULL`'],
+  ['regress', 'src/worker/api.ts', 'if (now - undo.at > UNDO_MS) throw conflict();', ''],
+  ['regress', 'src/worker/api.ts', '`(id, version) IN (SELECT value ->> 0, value ->> 1 FROM', '`id IN (SELECT value ->> 0 FROM'],
+  ['regress', 'src/worker/api.ts', "version = ? AND (person_id IS NULL OR EXISTS (SELECT 1 FROM people WHERE id = cards.person_id AND deleted_at IS NULL))', version)", "version = ?', version)"],
+  ['regress', 'src/worker/api.ts', "status = iif(status IN ('queued', 'reading'), 'failed', status), lease_id", 'lease_id'],
+  ['regress', 'src/worker/api.ts', 'length(people.memo) + length(s.memo) + 2 <= ?6', '?6 = ?6'],
+  ['regress', 'src/worker/api.ts', 'WHERE people.id = ?3 AND people.version = ?4 AND people.deleted_at IS NULL', 'WHERE people.id = ?3 AND ?4 = ?4 AND people.deleted_at IS NULL'],
+  ['regress', 'src/worker/api.ts', "if (existing.status === 'queued') await enqueue(env, id, now);", ''],
+  ['regress', 'src/worker/api.ts', "version = ?2 AND status = 'failed' AND deleted_at IS NULL`", 'version = ?2 AND deleted_at IS NULL`'],
+  ['regress', 'src/worker/jobs.ts', "(row.status !== 'queued' && row.status !== 'reading')", "row.status !== 'queued'"],
+  ['regress', 'src/worker/store.ts', 'PAGE_CHARS = 120_000', 'PAGE_CHARS = 120_000_000'],
+  ['regress', 'test/devserver.ts', 'if (req.headers.host !== `localhost:${port}`', 'if (false && req.headers.host !== `localhost:${port}`'],
 ];
 
 const pick = process.argv.slice(2).map(Number);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Seniority } from '../shared/constants';
 import type { Card, Person } from '../shared/model';
-import { api, ApiError, messageOf, whenSignedOut } from './lib/api';
+import { api, ApiError, messageOf, whenSignedOut, type PersonPatch } from './lib/api';
 import { forgetImages } from './lib/images';
 import { applyAppearance, loadAppearance, loadPrefs, savePrefs, type Appearance } from './lib/theme';
 
@@ -35,6 +35,18 @@ const PREFS: Prefs = {
   mode: 'now',
 };
 
+/** 覚えていた設定を確かめる。知らない値が混ざっていても、開けなくなることのないように */
+function loadList(): Prefs {
+  const saved = loadPrefs<Record<string, unknown>>('meishi-list', {}), has = <T>(list: [T, string][], v: unknown): v is T => list.some(([k]) => k === v);
+  const order = { ...PREFS.order }, opened = { ...PREFS.opened }, from = (key: string) => { const v = saved[key]; return (v && typeof v === 'object' ? v : {}) as Record<string, unknown>; };
+  for (const [g] of GROUPS) {
+    const o = from('order')[g], p = from('opened')[g];
+    if (has(ORDERS, o)) order[g] = o;
+    if (typeof p === 'boolean') opened[g] = p;
+  }
+  return { group: has(GROUPS, saved['group']) ? saved['group'] : PREFS.group, order, opened, mode: saved['mode'] === 'old' ? 'old' : 'now' };
+}
+
 export interface Toast {
   text: string;
   undo?: () => Promise<void> | void;
@@ -52,7 +64,7 @@ export const state = {
   filter: { industry: '', occupation: '', seniority: '' } as { industry: string; occupation: string; seniority: Seniority | '' },
   /** 開閉の状態。会社名を含むので、端末には保存しない */
   open: {} as Record<string, boolean>,
-  prefs: loadPrefs('meishi-list', PREFS),
+  prefs: loadList(),
   look: loadAppearance(),
   toast: null as Toast | null,
 };
@@ -60,8 +72,13 @@ export const state = {
 /** 人ごとの名刺の索引。何か変わったら作り直す */
 let index: Map<string, Card[]> | null = null;
 
+/** 何か変わるたびに増える番号 */
+let round = 0;
+export const revision = (): number => round;
+
 const listeners = new Set<() => void>();
 export const changed = (): void => {
+  round++;
   index = null;
   listeners.forEach((fn) => fn());
 };
@@ -105,10 +122,18 @@ whenSignedOut(() => {
   update({ phase: 'signedout', people: new Map(), cards: new Map(), pages: [], capture: false, toast: null });
 });
 
+// 読み直しのあいだに変わったものを、読み直しの古い結果で上書きしないための控え
+let clock = 0;
+const touched = new Map<string, number>();
+
 export async function loadAll(): Promise<void> {
+  const start = clock;
   try {
-    const [people, cards] = await Promise.all([api.people(), api.cards()]);
-    update({ phase: 'ready', people: new Map(people.map((p) => [p.id, p])), cards: new Map(cards.map((c) => [c.id, c])) });
+    const [p, c] = await Promise.all([api.people(), api.cards()]), people = new Map(p.map((x) => [x.id, x])), cards = new Map(c.map((x) => [x.id, x]));
+    if ((state.phase as string) === 'signedout') return;
+    const keep = <T>(fresh: Map<string, T>, now: Map<string, T>, id: string) => { const v = now.get(id); v ? fresh.set(id, v) : fresh.delete(id); };
+    for (const [id, at] of touched) at > start ? (keep(people, state.people, id), keep(cards, state.cards, id)) : touched.delete(id);
+    update({ phase: 'ready', people, cards });
   } catch (error) {
     if (!(error instanceof ApiError && error.code === 'signed_out')) update(state.phase === 'ready' ? {} : { phase: 'failed' });
     throw error;
@@ -116,12 +141,41 @@ export async function loadAll(): Promise<void> {
 }
 
 export const put = (...items: { card?: Card; person?: Person }[]): void => {
+  if (state.phase === 'signedout') return; // 遅れて届いた返事で、消した名刺を戻さない
   for (const { card, person } of items) {
-    if (card) state.cards.set(card.id, card);
-    if (person) state.people.set(person.id, person);
+    if (card) { state.cards.set(card.id, card); touched.set(card.id, ++clock); }
+    if (person) { state.people.set(person.id, person); touched.set(person.id, ++clock); }
   }
   changed();
 };
+/** 消した人や名刺を、手元からも取り除く */
+export const drop = (...ids: string[]): void => {
+  for (const id of ids) { state.people.delete(id); state.cards.delete(id); touched.set(id, ++clock); }
+  changed();
+};
+
+const lanes = new Map<string, Promise<unknown>>();
+/** 人の情報を直す。同じ人への変更は順番に送り、メモの保存中にタグを変えても食い違わないようにする */
+export function editPerson(id: string, patch: PersonPatch, keepalive = false): Promise<Person> {
+  const run = async (): Promise<Person> => {
+    for (let first = true; ; first = false) {
+      const latest = state.people.get(id);
+      if (!latest) throw new ApiError(404, 'not_found');
+      try {
+        const person = await api.patchPerson(latest, patch, keepalive);
+        put({ person });
+        return person;
+      } catch (error) {
+        if (!first || !(error instanceof ApiError) || error.code !== 'conflict') throw error;
+        await loadAll(); // ほかの画面で変わっていた。新しい番号で、もう一度だけ送る
+      }
+    }
+  };
+  const job = (lanes.get(id) ?? Promise.resolve()).then(run, run), done = () => { if (lanes.get(id) === job) lanes.delete(id); };
+  lanes.set(id, job);
+  job.then(done, done);
+  return job;
+}
 
 /** 操作を実行する。食い違いがあれば読み直し、うまくいかなければ知らせる */
 export async function attempt<T>(job: () => Promise<T>): Promise<T | null> {
@@ -189,6 +243,7 @@ export function watchReading(): () => void {
           const old = state.cards.get(card.id);
           if (!old || (old.status !== 'filed' && old.version < card.version) || (old.status !== card.status && old.version <= card.version)) {
             state.cards.set(card.id, card);
+            touched.set(card.id, ++clock);
             news = true;
           }
         }

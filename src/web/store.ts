@@ -67,6 +67,10 @@ export const state = {
   prefs: loadList(),
   look: loadAppearance(),
   toast: null as Toast | null,
+  /** 人どうしをまとめている最中の人。そのあいだはメモを書けなくする */
+  joining: '',
+  /** まとめた回数。変わったら、メモの欄をまとめた後の内容で作り直す */
+  joins: 0,
 };
 
 /** 人ごとの名刺の索引。何か変わったら作り直す */
@@ -125,12 +129,15 @@ whenSignedOut(() => {
 // 読み直しのあいだに変わったものを、読み直しの古い結果で上書きしないための控え
 let clock = 0;
 const touched = new Map<string, number>();
+let applied = -1;
 
 export async function loadAll(): Promise<void> {
   const start = clock;
   try {
     const [p, c] = await Promise.all([api.people(), api.cards()]), people = new Map(p.map((x) => [x.id, x])), cards = new Map(c.map((x) => [x.id, x]));
-    if ((state.phase as string) === 'signedout') return;
+    // 後から始めた読み直しがもう済んでいれば、この古い結果は使わない
+    if ((state.phase as string) === 'signedout' || start < applied) return;
+    applied = start;
     const keep = <T>(fresh: Map<string, T>, now: Map<string, T>, id: string) => { const v = now.get(id); v ? fresh.set(id, v) : fresh.delete(id); };
     for (const [id, at] of touched) at > start ? (keep(people, state.people, id), keep(cards, state.cards, id)) : touched.delete(id);
     update({ phase: 'ready', people, cards });
@@ -160,6 +167,7 @@ export function editPerson(id: string, patch: PersonPatch, keepalive = false): P
   const run = async (): Promise<Person> => {
     for (let first = true; ; first = false) {
       const latest = state.people.get(id);
+      if (state.phase === 'signedout') throw new ApiError(401, 'signed_out');
       if (!latest) throw new ApiError(404, 'not_found');
       try {
         const person = await api.patchPerson(latest, patch, keepalive);
@@ -237,9 +245,10 @@ export function watchReading(): () => void {
     const busy = openCards().some((c) => c.status === 'queued' || c.status === 'reading');
     if (busy && document.visibilityState === 'visible' && state.phase === 'ready') {
       try {
-        const fresh = await api.open();
+        const start = clock, fresh = await api.open();
         let news = false;
         for (const card of fresh) {
+          if ((touched.get(card.id) ?? 0) > start) continue; // 問い合わせているあいだに、手元で変えたか消した
           const old = state.cards.get(card.id);
           if (!old || (old.status !== 'filed' && old.version < card.version) || (old.status !== card.status && old.version <= card.version)) {
             state.cards.set(card.id, card);

@@ -62,7 +62,12 @@ const personFields = {
 };
 
 export const personPatch = z
-  .strictObject({ version, ...z.object(personFields).partial().shape, memo: z.string().max(LIMITS.memo * 2).transform((v) => cleanText(v, LIMITS.memo)).optional() })
+  .strictObject({
+    version,
+    ...z.object(personFields).partial().shape,
+    // 長さは、画面の入力欄と同じ数え方で確かめる（部品の数え方では、絵文字が1文字になる）
+    memo: z.string().refine((v) => v.length <= LIMITS.memo).transform((v) => cleanText(v, LIMITS.memo)).optional(),
+  })
   .refine((v) => Object.keys(v).length > 1);
 
 export const fileRequest = z.discriminatedUnion('mode', [

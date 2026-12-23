@@ -5,7 +5,7 @@ import { fold, shortCompany } from '../shared/text';
 import { api } from './lib/api';
 import { companyOf } from './lib/listing';
 import { flushMemo } from './memo';
-import { attempt, cardsOf, drop, editPerson, loadAll, put, revision, state, toast } from './store';
+import { attempt, cardsOf, drop, editPerson, loadAll, put, revision, state, toast, update } from './store';
 
 const personFrom = (card: Card): Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'> => ({
   name: card.data.ja.name || card.data.en.name || companyOf(card) || '氏名なし',
@@ -83,14 +83,23 @@ export async function syncPerson(before: CardData, card: Card): Promise<void> {
 }
 
 /** 別々に登録した人を、1人にまとめる。other の名刺とメモを person に移す */
-export async function joinPeople(person: Person, other: Person): Promise<boolean> {
+export async function joinPeople(person: Person, other: Person): Promise<void> {
+  // 終わるまでメモを書けなくする。書けてしまうと、つなげたメモを、その前の内容で上書きする
+  update({ joining: person.id });
+  try {
+    if (await join(person, other)) state.joins++;
+  } finally {
+    update({ joining: '' });
+  }
+}
+async function join(person: Person, other: Person): Promise<boolean> {
   if (!(await flushMemo(person.id)) || !(await flushMemo(other.id))) return toast('メモを保存できてから、もう一度お試しください'), false;
   const into = state.people.get(person.id), from = state.people.get(other.id);
   const r = into && from && (await attempt(() => api.mergePeople(from, into)));
   if (!r) return false;
   drop(other.id);
   put({ person: r });
-  await loadAll().catch(() => {});
+  void loadAll().catch(() => {});
   toast(`${other.name}さんの名刺を、${r.name}さんにまとめました`);
   return true;
 }

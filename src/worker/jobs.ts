@@ -46,7 +46,7 @@ export async function readOne(env: Env, id: string, now: number): Promise<boolea
   if (!card) return explainSkip(env, id, now, day, limit);
 
   const finish = (status: string, code: string | null) =>
-    env.DB.prepare(`UPDATE cards SET status = ?3, error_code = ?4, lease_id = NULL, lease_until = NULL, updated_at = ?5, version = version + 1 WHERE id = ?1 AND lease_id = ?2`).bind(id, lease, status, code, Date.now()).run();
+    env.DB.prepare(`UPDATE cards SET status = ?3, error_code = ?4, lease_id = NULL, lease_until = NULL, updated_at = ?5, version = version + 1 WHERE id = ?1 AND lease_id = ?2 AND status = 'reading'`).bind(id, lease, status, code, Date.now()).run();
 
   try {
     if (!env.ANTHROPIC_API_KEY) throw new ReadError('ai_key', false);
@@ -87,7 +87,9 @@ export async function tidy(env: Env, now: number): Promise<void> {
 
   // 1. ゴミ箱に30日入っていたものを、画像ごと消す
   await purge(env, 'people', await ids('SELECT id FROM people WHERE deleted_at < ?1 LIMIT 15', cutoff), now, 'deleted_at < ?', cutoff);
-  await purge(env, 'cards', await ids('SELECT id FROM cards WHERE deleted_at < ?1 LIMIT 15', cutoff), now, 'deleted_at < ?', cutoff);
+  //    人ごと消した名刺は、人と一緒に消す。先に消すと、戻したときに名刺のない人になる
+  const alone = 'AND (person_id IS NULL OR EXISTS (SELECT 1 FROM people WHERE id = cards.person_id AND deleted_at IS NULL))';
+  await purge(env, 'cards', await ids(`SELECT id FROM cards WHERE deleted_at < ?1 ${alone} LIMIT 15`, cutoff), now, `deleted_at < ? ${alone}`, cutoff);
   // 2. 途中で止まった登録を消す
   await purge(env, 'cards', await ids(`SELECT id FROM cards WHERE status = 'uploading' AND updated_at < ?1 LIMIT 15`, hourAgo), now, `status = 'uploading' AND updated_at < ?`, hourAgo);
   // 3. 知らせが失われて止まっている読み取りを、画面からやり直せるようにする

@@ -91,6 +91,7 @@ const MESSAGES: Record<string, string> = {
   conflict: 'ほかの操作で変わっていたため、読み直しました',
   too_large: '画像が大きすぎます',
   bad_image: 'この画像は登録できません',
+  memo_too_long: '2人のメモを合わせると長すぎます。どちらかを短くしてから、もう一度お試しください',
 };
 export const messageOf = (error: unknown): string => (error instanceof ApiError && MESSAGES[error.code]) || 'うまくいきませんでした。もう一度お試しください';
 

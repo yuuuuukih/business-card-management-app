@@ -33,9 +33,9 @@ export async function startDev(wanted: number, people: Partial<CardData>[] = PEO
     try {
       // 罠のページが、名前をこのMacに向け直して読みに来るのを防ぐ（DNSリバインディング）
       if (req.headers.host !== `localhost:${port}` && req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end();
+      if (session.delay && req.method !== 'GET') await new Promise((f) => setTimeout(f, session.delay));
       if (session.offline) return void req.socket.destroy();
       if (session.expired) return void (req.headers['x-requested-with'] === 'XMLHttpRequest' ? res.writeHead(401).end() : res.writeHead(302, { location: 'https://test-team.cloudflareaccess.com/login' }).end());
-      if (session.delay && req.method !== 'GET') await new Promise((f) => setTimeout(f, session.delay));
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const headers: Record<string, string> = {};

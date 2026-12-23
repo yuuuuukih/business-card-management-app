@@ -143,7 +143,7 @@ async function getImage({ env, id, part }: Call): Promise<Response> {
 async function retryCard(call: Call): Promise<Response> {
   const { env, id, now } = call, { version } = await body(call, versionOnly);
   // 失敗したものと、10分以上進んでいないものだけをやり直せる
-  const result = await env.DB.prepare(`UPDATE cards SET status = 'queued', error_code = NULL, attempts = 0, updated_at = ?3, version = version + 1 WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL AND (status = 'failed' OR (status IN ('queued', 'reading') AND updated_at < ?4))`)
+  const result = await env.DB.prepare(`UPDATE cards SET status = 'queued', error_code = NULL, attempts = 0, lease_id = NULL, lease_until = NULL, updated_at = ?3, version = version + 1 WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL AND (status = 'failed' OR (status IN ('queued', 'reading') AND updated_at < ?4))`)
     .bind(id, version, now, now - 600_000)
     .run();
   if (!changed(result)) throw conflict();
@@ -287,14 +287,17 @@ async function patchPerson(call: Call): Promise<Response> {
 async function mergePeople(call: Call): Promise<Response> {
   const { env, id, now } = call, { version, into, intoVersion } = await body(call, mergeRequest);
   if (into === id) throw new HttpError(422, 'invalid');
+  // 長さは画面と同じ数え方で確かめる。この後で変わっていれば、番号が合わずに何も起きない
+  const memos = (await env.DB.prepare('SELECT memo FROM people WHERE id IN (?1, ?2)').bind(id, into).all<{ memo: string }>()).results;
+  if (memos.reduce((sum, r) => sum + r.memo.length, 2) > LIMITS.memo) throw new HttpError(422, 'memo_too_long');
   const source = `EXISTS (SELECT 1 FROM people WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL)`, moved = `EXISTS (SELECT 1 FROM people WHERE id = ?3 AND version = ?4 + 1 AND deleted_at IS NULL)`;
   const results = await transact(env, [
     env.DB.prepare(
       `UPDATE people SET memo = CASE WHEN s.memo = '' THEN people.memo WHEN people.memo = '' THEN s.memo ELSE people.memo || char(10, 10) || s.memo END,
          kana = iif(people.kana = '', s.kana, people.kana), romaji = iif(people.romaji = '', s.romaji, people.romaji), updated_at = ?5, version = people.version + 1
        FROM (SELECT memo, kana, romaji FROM people WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL) AS s
-       WHERE people.id = ?3 AND people.version = ?4 AND people.deleted_at IS NULL AND length(people.memo) + length(s.memo) + 2 <= ?6`,
-    ).bind(id, version, into, intoVersion, now, LIMITS.memo),
+       WHERE people.id = ?3 AND people.version = ?4 AND people.deleted_at IS NULL`,
+    ).bind(id, version, into, intoVersion, now),
     env.DB.prepare(`UPDATE cards SET person_id = ?3, undo = NULL, updated_at = ?5, version = version + 1 WHERE person_id = ?1 AND ${source} AND ${moved}`).bind(id, version, into, intoVersion, now),
     env.DB.prepare(`DELETE FROM people WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL AND ${moved} AND NOT EXISTS (SELECT 1 FROM cards WHERE person_id = ?1)`).bind(id, version, into, intoVersion),
     auditIf(env, 'person.merge', id, now, 'EXISTS (SELECT 1 FROM people WHERE id = ?4 AND version = ?5 AND updated_at = ?1) AND NOT EXISTS (SELECT 1 FROM people WHERE id = ?3)', into, intoVersion + 1),

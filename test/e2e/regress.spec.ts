@@ -47,6 +47,20 @@ test.describe('メモを失わない', () => {
     await expect(page.getByText('健太郎')).toHaveCount(0);
     await audit(page, '.wait');
   });
+  test('タグの保存中にログインが切れても、続けて書いたメモを見せる', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    dev.session.delay = 1500;
+    await top(page).getByRole('button', { name: '直す' }).tap();
+    await settled(page);
+    await page.locator('.sheet').getByRole('button', { name: '物流' }).tap();
+    dev.session.expired = true;
+    await page.getByRole('button', { name: '閉じる' }).tap();
+    await memoBox(page).fill('順番待ちのメモ');
+    await memoBox(page).blur();
+    await expect(page.getByText('ログインし直してください')).toBeVisible();
+    await expect(page.getByText('順番待ちのメモ')).toBeVisible();
+  });
   test('メモの保存中にタグを変えても、両方が残る', async ({ page, dev }) => {
     await register(dev, await seed(dev, 1));
     await openFirst(page);
@@ -104,6 +118,27 @@ test.describe('撮影', () => {
     await expect(page.getByText('切り抜きました')).toBeVisible();
     await page.getByRole('button', { name: '裏はなし' }).tap();
     await expect.poll(async () => (await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(1);
+  });
+  test('まとめて読み込む途中で、裏面の写真をやめても、表面は残る', async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const good = await photo(page, { desk: 'cloth', card: 'band', seed: 77 }), blank = await photo(page, { desk: 'grey', card: null }), input = page.locator('.cv input[type=file]'), n = async () => (await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n;
+    await input.setInputFiles([file('1.jpg', good), file('2.jpg', good)]);
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await input.setInputFiles(file('ura.jpg', blank));
+    await expect(page.getByRole('heading', { name: '切り抜き' })).toBeVisible();
+    await page.getByRole('button', { name: '撮り直す' }).tap();
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    for (const want of [1, 2]) { await page.getByRole('button', { name: '裏はなし' }).tap(); await expect.poll(n).toBe(want); }
+  });
+  test('読み込みの途中で写真を選び足しても、1枚も失わない', async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const good = await photo(page, { desk: 'cloth', card: 'band', seed: 77 }), input = page.locator('.cv input[type=file]'), some = (k: number) => Array.from({ length: k }, (_, i) => file(`${k}-${i}.jpg`, good)), n = async () => (await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n;
+    await input.setInputFiles(some(3));
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await input.setInputFiles(some(2)); // 待っていた1枚目は、表面だけで登録される
+    await expect.poll(n).toBe(1);
+    for (const want of [2, 3, 4, 5]) { await page.getByRole('button', { name: '裏はなし' }).tap(); await expect.poll(n).toBe(want); }
+    await expect(page.getByText('切り抜きました')).toBeHidden();
   });
   test('30枚を超えて選んだら、超えた分を知らせる', async ({ page }) => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
@@ -204,6 +239,26 @@ test.describe('同じ人', () => {
     const rows = await dev.app.db(`SELECT person_id, data ->> '$.ja.company' AS co FROM cards`), of = (co: string) => rows.find((r: any) => r.co === co).person_id;
     expect(of('丙社')).toBe(of('乙社'));
     expect(of('丙社')).not.toBe(of('甲社'));
+  });
+  test('まとめている最中はメモを書けず、終わった後に書き足しても、つながったメモは消えない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 2));
+    for (const p of await dev.app.db('SELECT id FROM people')) await dev.app.call('PATCH', `/api/people/${p.id}`, { version: 1, memo: `元のメモ${p.id.slice(0, 4)}` });
+    await openFirst(page);
+    await memoBox(page).pressSequentially('先に書いた');
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: 'ほかの人とまとめる' }).tap();
+    await settled(page);
+    await page.locator('.choose .row').first().tap();
+    dev.session.delay = 1500;
+    await page.getByRole('button', { name: 'まとめる', exact: true }).tap();
+    await expect(memoBox(page)).toHaveAttribute('readonly');
+    await expect(memoBox(page)).not.toHaveAttribute('readonly', { timeout: 9000 });
+    await memoBox(page).press('End');
+    await memoBox(page).pressSequentially('後で書いた');
+    await expect.poll(async () => (await dev.app.db('SELECT memo FROM people'))[0].memo, { timeout: 9000 }).toContain('後で書いた');
+    const { memo } = (await dev.app.db('SELECT memo FROM people'))[0];
+    expect(memo.match(/元のメモ/g)).toHaveLength(2);
+    expect(memo).toContain('先に書いた');
   });
   test('別々に登録した人を、後からまとめられる。メモもつながる', async ({ page, dev }) => {
     await register(dev, await seed(dev, 2));

@@ -46,6 +46,17 @@ describe('消すことと戻すことの競争', () => {
       assert.equal(await images(c.id), back.status === 200 ? 2 : 0);
     }
   });
+  test('30日を過ぎた人が多くて1度に消しきれなくても、残った人の名刺は消さない', async () => {
+    const made = await Promise.all(Array.from({ length: 18 }, () => fileNew())), old = Date.now() - 31 * DAY;
+    for (const { person: p } of made) await app.call('DELETE', `/api/people/${p.id}`, { version: p.version });
+    for (const { person: p } of made) { await app.db('UPDATE people SET deleted_at = ? WHERE id = ?', old, p.id); await app.db('UPDATE cards SET deleted_at = ? WHERE person_id = ?', old, p.id); }
+    await tidy();
+    let rest = 0;
+    for (const { card: c, person: p } of made) { const alive = Boolean(await human(p.id)); rest += Number(alive); assert.equal(Boolean(await card(c.id)), alive); assert.equal(await images(c.id), alive ? 2 : 0); }
+    assert.equal(rest, 3);
+    await tidy();
+    for (const { person: p } of made) assert.equal(await human(p.id), undefined);
+  });
   test('人ごと消した名刺を、1枚だけ完全に消すことはできない', async () => {
     const { card: c, person: p } = await fileNew();
     await app.call('DELETE', `/api/people/${p.id}`, { version: p.version });
@@ -115,9 +126,18 @@ describe('別々に登録した人をまとめる', () => {
     await app.call('DELETE', `/api/people/${c.person.id}`, { version: 1 });
     for (const p of [long, long2]) await app.call('PATCH', `/api/people/${p.person.id}`, { version: 1, memo: 'あ'.repeat(10_000) });
     const snap = async () => JSON.stringify([await app.db('SELECT * FROM people ORDER BY id'), await app.db('SELECT id, person_id, version FROM cards ORDER BY id'), await app.db('SELECT count(*) FROM audit')]), was = await snap();
-    assert.deepEqual([(await join(b.person, 9, a.person, 1)).status, (await join(b.person, 1, a.person, 9)).status, (await join(a.person, 1, a.person, 1)).status, (await join(b.person, 1, { ...a.person, id: crypto.randomUUID() }, 1)).status, (await join(b.person, 1, c.person, 2)).status, (await join(c.person, 2, a.person, 1)).status, (await join(long.person, 2, long2.person, 2)).status], [409, 409, 422, 409, 409, 409, 409]);
+    assert.deepEqual([(await join(b.person, 9, a.person, 1)).status, (await join(b.person, 1, a.person, 9)).status, (await join(a.person, 1, a.person, 1)).status, (await join(b.person, 1, { ...a.person, id: crypto.randomUUID() }, 1)).status, (await join(b.person, 1, c.person, 2)).status, (await join(c.person, 2, a.person, 1)).status, (await join(long.person, 2, long2.person, 2)).status], [409, 409, 422, 409, 409, 409, 422]);
     assert.equal(await snap(), was);
   });
+});
+
+test('長すぎるメモは、黙って切らずに断る。絵文字も画面と同じ数え方をする', async () => {
+  const a = await fileNew(), b = await fileNew(), save = (p: Person, version: number, memo: string) => app.call('PATCH', `/api/people/${p.id}`, { version, memo });
+  assert.equal((await save(a.person, 1, '😀'.repeat(10_001))).status, 422);
+  assert.equal((await save(a.person, 1, '😀'.repeat(6_000))).body.memo.length, 12_000);
+  assert.equal((await save(b.person, 1, '😀'.repeat(6_000))).status, 200);
+  const joined = await app.call('POST', `/api/people/${a.person.id}/merge`, { version: 2, into: b.person.id, intoVersion: 2 });
+  assert.deepEqual([joined.status, joined.body.error], [422, 'memo_too_long']);
 });
 
 describe('止まったままにしない', () => {

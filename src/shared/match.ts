@@ -117,7 +117,7 @@ export function findCandidates(card: Card, index: PeopleIndex): Candidate[] {
     const company = compare((k) => k.companies);
     return {
       person,
-      evidence: { name: name ? 'same' : 'diff', email: compare((k) => k.allEmails), phone: compare((k) => k.allPhones), company } as Evidence,
+      evidence: { name: name ? 'same' : mine.names.size || mine.romaji.size ? 'diff' : 'none', email: compare((k) => k.allEmails), phone: compare((k) => k.allPhones), company } as Evidence,
       score: (name ? 4 : 0) + (email ? 4 : 0) + (phone ? 3 : 0) + (company === 'same' ? 1 : 0),
     };
   }).sort((a, b) => b.score - a.score);

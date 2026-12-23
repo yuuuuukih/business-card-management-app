@@ -110,7 +110,8 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       toast('この写真は使えませんでした');
     }
     setBusy(false);
-    if (failed && importing.current) void nextPhoto();
+    // 裏面が使えなくても、待っている表面はそのまま残す
+    if (failed && at === 'front' && importing.current) void nextPhoto();
   };
   const shoot = async () => {
     const v = video.current;
@@ -138,11 +139,14 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   const onFiles = (files: File[]) => {
     if (!files.length) return;
     if (front && files.length === 1) return void openPhoto(files[0]!).then((p) => take(p, 'back'), () => toast('この写真は開けませんでした'));
-    if (files.length > MAX_PHOTOS) toast(`一度に読み込めるのは${MAX_PHOTOS}枚までです。残りの${files.length - MAX_PHOTOS}枚は、後でもう一度選んでください`);
-    photos.current = files.slice(0, MAX_PHOTOS);
+    // 読み込みの途中で選び足したら、後ろに並べる
+    const all = [...photos.current, ...files], over = all.length - MAX_PHOTOS;
+    if (over > 0) toast(`一度に読み込めるのは${MAX_PHOTOS}枚までです。残りの${over}枚は、後でもう一度選んでください`);
+    photos.current = all.slice(0, MAX_PHOTOS);
+    setLeft(photos.current.length);
     // 撮りかけの表面があれば、表面だけの名刺として登録してから進む
     if (front) submit(front, null);
-    else void nextPhoto();
+    else if (!importing.current) void nextPhoto();
   };
   const close = () => {
     if (front || left) toast(`${(front ? 1 : 0) + left}枚は登録していません`);
@@ -155,7 +159,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   const discardEdit = () => {
     if (editing?.from) { drop(editing.from); setFront(null); } else editing?.photo.close();
     setEditing(null);
-    if (importing.current) void nextPhoto();
+    if (importing.current && editing?.side === 'front') void nextPhoto();
   };
   const finishEdit = async (quad: Quad, turn: number) => {
     const { photo, side: at, from } = editing!;
@@ -191,7 +195,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       </div>
       <input ref={picker} type="file" accept="image/*" multiple hidden aria-label="写真を選ぶ" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
     </div>
-    {editing && <Editor {...editing} found={editing.from !== null} importing={importing.current && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
+    {editing && <Editor {...editing} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
     </>
   );
 }

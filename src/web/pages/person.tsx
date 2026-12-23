@@ -6,7 +6,7 @@ import { compareReading, fold, shortCompany } from '../../shared/text';
 import { joinPeople, removeCard, removePerson } from '../actions';
 import { api } from '../lib/api';
 import { mailLink, mapLink, telLink, webLink } from '../lib/links';
-import { companyOf, currentCards, dayText, hitOf, roleOf, titleOf, wordsOf } from '../lib/listing';
+import { companyOf, currentCards, dayText, hitOf, nameOf, roleOf, titleOf, wordsOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
 import { attempt, cardsOf, editPerson, put, state, toast, update } from '../store';
 import { CardFace, hueOf, PersonRow } from '../ui/cards';
@@ -37,7 +37,7 @@ function Memo({ person }: { person: Person }) {
   return (
     <>
       <Heading side={<button type="button" class="txt" onClick={stamp}>今日の日付を入れる</button>}>メモ</Heading>
-      <textarea ref={box} class="memo" aria-label="メモ" maxLength={LIMITS.memo} placeholder="会った場面、話したこと、好きなもの。なんでも自由に。" defaultValue={memoOf(id)?.text ?? person.memo} onInput={onInput} onBlur={() => void flushMemo(id)} />
+      <textarea ref={box} class="memo" aria-label="メモ" readOnly={state.joining === id} maxLength={LIMITS.memo} placeholder="会った場面、話したこと、好きなもの。なんでも自由に。" defaultValue={memoOf(id)?.text ?? person.memo} onInput={onInput} onBlur={() => void flushMemo(id)} />
       <p class="saved" role="status">{memoOf(id)?.note ?? (written ? '保存しました' : '')}</p>
     </>
   );
@@ -60,7 +60,7 @@ function Choose({ person, onPick }: { person: Person; onPick: (p: Person) => voi
 export function PersonPage({ id, cardId, back }: { id: string; cardId: string; back: () => void }) {
   const person = state.people.get(id), cards = cardsOf(id);
   const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
-  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [joining, setJoining] = useState(false), [other, setOther] = useState<Person | null>(null), [joined, setJoined] = useState(0), [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [joining, setJoining] = useState(false), [other, setOther] = useState<Person | null>(null), [scrolled, setScrolled] = useState(false);
   useEffect(() => { if (!person) back(); }, [!person]);
   if (!person) return null;
   const card = cards.find((c) => c.id === chosen) ?? cards[0];
@@ -118,7 +118,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           {urls.map((v, i) => <Line key={`u${i}`} label="URL" value={v} icon="web" href={webLink(v)} />)}
           <button type="button" class="kv" onClick={() => setSheet('date')}><span>もらった日</span><b>{card.receivedOn ? dayText(card.receivedOn) : '不明'}</b><Icon name="cal" /></button>
         </div>
-        <Memo key={`${id}${joined}`} person={person} />
+        <Memo key={`${id}${state.joins}`} person={person} />
         <Heading side={<button type="button" class="txt" onClick={() => setSheet('tags')}>直す</button>}>タグ</Heading>
         <div class="tg"><span>{person.industry}</span><span>{person.occupation}</span><span>{card.data.seniority}</span></div>
         {cards.length > 1 && (
@@ -150,12 +150,14 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
   return (
     <>
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
-        {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={`${id}${joined}`} person={person} /></>}
+        {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={`${id}${state.joins}`} person={person} /></>}
       </div>
       <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>
       <Menu open={menu} onClose={() => setMenu(false)} items={[
         ...(card ? [
           { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => update({ pages: [...state.pages, { kind: 'edit', cardId: card.id }] }) },
+          // 改姓などで、名刺と人の氏名が違うとき
+          ...(nameOf(card) && fold(nameOf(card)) !== fold(person.name) && fold(nameOf(card)) !== fold(person.romaji) ? [{ text: `氏名を「${nameOf(card)}」にする`, icon: 'pen' as const, onSelect: () => void patchPerson({ name: nameOf(card), ...(card.data.kana && { kana: card.data.kana }), ...(card.data.en.name && { romaji: card.data.en.name }) }) }] : []),
           { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, { isCurrent: !card.isCurrent }) },
         ] : []),
         ...(card && cards.length > 1 ? [
@@ -166,7 +168,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
         { text: 'この人をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: () => setAsk(true) },
       ]} />
       <Sheet open={joining} onClose={() => setJoining(false)} title="まとめる人を選ぶ"><Choose person={person} onPick={(p) => { setJoining(false); setOther(p); }} /></Sheet>
-      <Confirm plain open={other !== null} onClose={() => setOther(null)} title="同じ人としてまとめますか？" text={other ? `${other.name}さん${currentCards(other.id).slice(0, 1).map((c) => `（${shortCompany(companyOf(c)) || '会社の記載なし'}）`).join('')}の名刺${cardsOf(other.id).length}枚とメモを、${person.name}さんに移します。後で分けるときは、名刺を1枚ずつ分けます。` : ''} action="まとめる" onYes={() => { const p = other!; void joinPeople(person, p).then((ok) => { if (ok) setJoined((n) => n + 1); }); }} />
+      <Confirm plain open={other !== null} onClose={() => setOther(null)} title="同じ人としてまとめますか？" text={other ? `${other.name}さん${currentCards(other.id).slice(0, 1).map((c) => `（${shortCompany(companyOf(c)) || '会社の記載なし'}）`).join('')}の名刺${cardsOf(other.id).length}枚とメモを、${person.name}さんに移します。後で分けるときは、名刺を1枚ずつ分けます。` : ''} action="まとめる" onYes={() => { const p = other!; void joinPeople(person, p); }} />
       <Confirm open={ask} onClose={() => setAsk(false)} title="ゴミ箱へ移しますか？" text={`${person.name}さんと、名刺${cards.length}枚を移します。30日のあいだは元に戻せます。`} action="ゴミ箱へ移す" onYes={async () => { if (await removePerson(person)) back(); }} />
     </>
   );

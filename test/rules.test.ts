@@ -1,0 +1,51 @@
+// 設定とコードの約束ごと。うっかり緩めたら、ここで気づく
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { test } from 'node:test';
+import { unstable_readConfig } from 'wrangler';
+
+const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = `${dir}/${f}`; return statSync(p).isDirectory() ? files(p) : [p]; });
+const code = (dir: string) => files(dir).filter((f) => /\.(tsx?|js)$/.test(f)).map((f) => ({ f, text: readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '') }));
+
+test('公開の設定', () => {
+  const c = unstable_readConfig({ config: 'wrangler.jsonc' }) as any;
+  assert.equal(c.preview_urls, false, 'プレビュー用のアドレスを作らない');
+  assert.equal(c.assets.run_worker_first, true, '画面のファイルも本人確認を通す');
+  assert.equal(c.observability.logs.invocation_logs, false, '要求ごとの記録を残さない');
+  assert.deepEqual(c.routes ?? [], []);
+  assert.deepEqual(Object.keys(c.vars), ['DAILY_READ_LIMIT'], '秘密情報を設定ファイルに書かない');
+  assert.equal(c.queues.consumers[0].max_batch_size, 1);
+});
+
+test('GitHubに置くファイルに、秘密情報らしいものがない', () => {
+  const all = ['src', 'test', 'scripts', 'docs', 'migrations', '.github'].flatMap(files).concat('wrangler.jsonc', 'package.json', 'README.md', '.gitignore').filter((f) => !/\.(jpg|png)$/.test(f));
+  for (const f of all) assert.ok(!/sk-ant-[A-Za-z0-9]|gh[pousr]_[A-Za-z0-9]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|\/Users\/[a-z]/.test(readFileSync(f, 'utf8')), f);
+});
+
+test('画面のコードは、文字をHTMLとして解釈する方法を使わない', () => {
+  for (const { f, text } of code('src/web')) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc/.test(text), f);
+});
+
+test('端末に書く場所と、リンクを作る場所は、1か所に限る', () => {
+  for (const { f, text } of code('src/web')) {
+    if (!f.endsWith('lib/theme.ts') && !f.endsWith('public/boot.js')) assert.ok(!/localStorage|sessionStorage|indexedDB|caches\.|document\.cookie|serviceWorker/.test(text), f);
+    if (!f.endsWith('lib/links.ts')) assert.ok(!/['"`](tel|mailto|sms|javascript|data):/.test(text), f);
+  }
+});
+
+test('実行時に使う外部の部品は、決めた4つだけ。版は固定する', () => {
+  const p = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.deepEqual(Object.keys(p.dependencies).sort(), ['@anthropic-ai/sdk', 'jose', 'preact', 'zod']);
+  for (const v of Object.values({ ...p.dependencies, ...p.devDependencies })) assert.match(String(v), /^\d+\.\d+\.\d+$/);
+  assert.ok(readFileSync('.npmrc', 'utf8').includes('ignore-scripts=true'));
+  for (const [name, x] of Object.entries<any>(JSON.parse(readFileSync('package-lock.json', 'utf8')).packages)) if (name && !x.link) assert.ok(x.resolved?.startsWith('https://registry.npmjs.org/') && x.integrity?.startsWith('sha512-'), name);
+});
+
+test('GitHubの自動処理は、読み取りの権限だけで動き、部品を版ではなく中身で固定する', () => {
+  for (const f of files('.github/workflows')) {
+    const text = readFileSync(f, 'utf8');
+    assert.match(text, /^permissions:\n  contents: read$/m, f);
+    assert.ok(!/secrets\.|pull_request_target|wrangler deploy/.test(text), f);
+    for (const [, ref] of text.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref!, /^[0-9a-f]{40}$/, f);
+  }
+});

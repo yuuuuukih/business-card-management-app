@@ -26,7 +26,7 @@ self.onmessage = async ({ data }: MessageEvent<CropRequest>) => {
   try {
     if (data.kind === 'cut') {
       const canvas = warp(image, data.quad, data.turn);
-      const [full, thumb] = await Promise.all([jpeg(canvas, 480_000), jpeg(shrink(canvas), 50_000)]);
+      const [full, thumb] = await Promise.all([jpeg(canvas, 330_000), jpeg(shrink(canvas), 40_000)]);
       self.postMessage({ id, full, thumb }, [full.buffer, thumb.buffer]);
     } else {
       self.postMessage({ id, ...detect(image, data.kind === 'detect') });

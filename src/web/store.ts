@@ -57,8 +57,14 @@ export const state = {
   toast: null as Toast | null,
 };
 
+/** 人ごとの名刺の索引。何か変わったら作り直す */
+let index: Map<string, Card[]> | null = null;
+
 const listeners = new Set<() => void>();
-export const changed = (): void => listeners.forEach((fn) => fn());
+export const changed = (): void => {
+  index = null;
+  listeners.forEach((fn) => fn());
+};
 export function update(patch: Partial<typeof state>): void {
   Object.assign(state, patch);
   changed();
@@ -130,8 +136,19 @@ export async function attempt<T>(job: () => Promise<T>): Promise<T | null> {
 
 // ---------------------------------------------------------------- 取り出し方
 
-export const cardsOf = (personId: string): Card[] =>
-  [...state.cards.values()].filter((c) => c.personId === personId).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || (b.receivedOn ?? '').localeCompare(a.receivedOn ?? '') || b.capturedAt - a.capturedAt);
+const byNewest = (a: Card, b: Card): number => Number(b.isCurrent) - Number(a.isCurrent) || ((a.receivedOn ?? '') < (b.receivedOn ?? '') ? 1 : (a.receivedOn ?? '') > (b.receivedOn ?? '') ? -1 : b.capturedAt - a.capturedAt);
+export function cardsOf(personId: string): Card[] {
+  if (!index) {
+    index = new Map();
+    for (const card of state.cards.values()) {
+      if (!card.personId) continue;
+      const list = index.get(card.personId);
+      list ? list.push(card) : index.set(card.personId, [card]);
+    }
+    for (const list of index.values()) if (list.length > 1) list.sort(byNewest);
+  }
+  return index.get(personId) ?? [];
+}
 export const openCards = (): Card[] => [...state.cards.values()].filter((c) => c.status !== 'filed').sort((a, b) => b.capturedAt - a.capturedAt);
 
 // ---------------------------------------------------------------- 送信

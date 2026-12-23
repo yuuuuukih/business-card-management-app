@@ -42,7 +42,7 @@ export async function mergeInto(card: Card, person: Person, relation: Relation, 
   const past = relation === 'concurrent' || newer === 'old' ? [] : current.filter((c) => relation === 'moved' || fold(shortCompany(companyOf(c))) === company);
   const r = await attempt(() => api.merge(card, person.id, relation === 'concurrent' || newer === 'new', past.map((c) => c.id)));
   if (!r) return false;
-  for (const id of r.madePast) { const c = state.cards.get(id); if (c) state.cards.set(id, { ...c, isCurrent: false, version: c.version + 1 }); }
+  for (const id of r.madePast) { const c = state.cards.get(id); if (c) put({ card: { ...c, isCurrent: false, version: c.version + 1 } }); }
   put(r);
   toast(`${r.person.name}さんにまとめました`, undoFiling(card.id));
   return true;

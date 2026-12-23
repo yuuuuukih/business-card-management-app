@@ -103,3 +103,5 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 @media(min-width:600px){.app{--st:0px;--sb:0px}}
 .f textarea.lines{min-height:0;resize:none}.choose{margin-top:14px}.case .pick{padding:0 0 4px;margin:0 -2px}.case .pick button{background:var(--fill)}
 .unsaved{text-align:start;display:grid;gap:14px;max-height:52vh;overflow-y:auto;width:100%}.unsaved section{background:var(--pn);border-radius:22px;padding:16px;color:var(--ink)}.unsaved h2{font-size:16px;line-height:1.45}.unsaved section p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;margin:8px 0 12px;-webkit-user-select:text;user-select:text}.unsaved .note{padding:0}
+.tx>.mini{display:flex;flex-wrap:wrap;gap:0 20px}.case .pick{margin-bottom:12px}
+.app:has(>.front>.sheet) .toast{bottom:auto;top:calc(16px + var(--st))}

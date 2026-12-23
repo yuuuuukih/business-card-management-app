@@ -154,11 +154,11 @@ function useEscape(active: boolean, fn: () => void) {
 }
 
 /** 取り返しのつかない操作の前に、一度だけ確かめる */
-export const Confirm = ({ open, onClose, title, text, action, onYes }: { open: boolean; onClose: () => void; title: string; text: string; action: string; onYes: () => void }) => (
+export const Confirm = ({ open, onClose, title, text, action, onYes, plain = false }: { plain?: boolean; open: boolean; onClose: () => void; title: string; text: string; action: string; onYes: () => void }) => (
   <Sheet open={open} onClose={onClose} title={title}>
     <p class="body">{text}</p>
     <div class="act2">
-      <button type="button" class="btn danger" onClick={() => { onClose(); onYes(); }}>{action}</button>
+      <button type="button" class={`btn ${plain ? 'pri' : 'danger'}`} onClick={() => { onClose(); onYes(); }}>{action}</button>
       <button type="button" class="btn" onClick={onClose}>やめる</button>
     </div>
   </Sheet>

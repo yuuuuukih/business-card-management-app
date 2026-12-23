@@ -170,6 +170,22 @@ test.describe('直す', () => {
   });
 });
 
+test('お知らせが出ているあいだも、シートのボタンを押せる', async ({ page, dev }) => {
+  await register(dev, await seed(dev, 1));
+  await openFirst(page);
+  await page.getByRole('button', { name: 'その他の操作' }).tap();
+  await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+  await settled(page);
+  await page.locator('#mail-0').fill('形が違う');
+  await page.getByRole('button', { name: '保存する' }).tap();
+  await expect(page.locator('.toast')).toBeVisible();
+  await top(page).getByRole('button', { name: '戻る' }).tap();
+  await settled(page);
+  await expect(page.locator('.toast')).toBeVisible();
+  const hit = await page.getByRole('button', { name: '捨てて戻る' }).evaluate((b) => { const r = b.getBoundingClientRect(); return [0.1, 0.5, 0.9].every((k) => b.contains(document.elementFromPoint(r.left + r.width * k, r.top + r.height / 2))); });
+  expect(hit).toBe(true);
+});
+
 test.describe('同じ人', () => {
   const ken = (company: string, email: string) => aiCard({ ja: { ...NONE, name: '佐藤 健', company }, en: NONE, kana: 'さとう けん', emails: [email], phones: [], urls: [], unsure: [] });
   // 2つ以上の要素を持つ配列は [値, 設定] の組と解釈されるので、その形で渡す

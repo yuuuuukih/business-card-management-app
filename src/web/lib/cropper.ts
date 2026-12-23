@@ -27,20 +27,23 @@ function start(): Worker {
     waiting.delete(data.id);
     data.failed ? w?.fail() : w?.done(data);
   };
-  worker.onerror = () => {
-    for (const w of waiting.values()) w.fail();
-    waiting.clear();
-    worker?.terminate();
-    worker = null;
-  };
+  worker.onerror = reset;
   return worker;
 }
 
 type Task = CropRequest extends infer R ? (R extends CropRequest ? Omit<R, 'id'> : never) : never;
-const ask = (task: Task): Promise<Reply> =>
+/** 返事が来ないときは、スレッドを作り直す。待ち続けて撮影が止まることのないように */
+function reset(): void {
+  worker?.terminate();
+  worker = null;
+  for (const w of waiting.values()) w.fail();
+  waiting.clear();
+}
+
+const ask = (task: Task, patience: number): Promise<Reply> =>
   new Promise((done, fail) => {
-    const id = ++count;
-    waiting.set(id, { done, fail: () => fail(new Error('crop')) });
+    const id = ++count, timer = setTimeout(reset, patience);
+    waiting.set(id, { done: (r) => { clearTimeout(timer); done(r); }, fail: () => { clearTimeout(timer); fail(new Error('crop')); } });
     start().postMessage({ ...task, id }, [task.image]);
   });
 
@@ -50,7 +53,7 @@ export interface Cut {
 }
 
 export const cropper = {
-  peek: async (image: ImageBitmap) => { const r = await ask({ kind: 'peek', image }); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
-  detect: async (image: ImageBitmap) => { const r = await ask({ kind: 'detect', image }); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
-  cut: async (image: ImageBitmap, quad: Quad, turn: number): Promise<Cut> => { const r = await ask({ kind: 'cut', image, quad, turn }); return { full: r.full!, thumb: r.thumb! }; },
+  peek: async (image: ImageBitmap) => { const r = await ask({ kind: 'peek', image }, 5000); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
+  detect: async (image: ImageBitmap) => { const r = await ask({ kind: 'detect', image }, 20_000); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
+  cut: async (image: ImageBitmap, quad: Quad, turn: number): Promise<Cut> => { const r = await ask({ kind: 'cut', image, quad, turn }, 20_000); return { full: r.full!, thumb: r.thumb! }; },
 };

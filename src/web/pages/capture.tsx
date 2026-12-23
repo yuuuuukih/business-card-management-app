@@ -39,13 +39,12 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       if (!alive.current) return s.getTracks().forEach((t) => t.stop());
       stream.current = s;
       video.current!.srcObject = s;
-      await video.current!.play().catch(() => {});
-      setCamera('on');
+      void video.current!.play().catch(() => {}); // 使えるようになるのは、映像が届いてから（onLoadedData）
     } catch {
       if (alive.current) setCamera('denied');
     }
   };
-  const stopCamera = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
+  const stopCamera = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; if (alive.current) setCamera('starting'); };
   useEffect(() => {
     alive.current = true;
     void startCamera();
@@ -134,7 +133,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   const waiting = waitingCount();
   return (
     <div class="cv">
-      <video ref={video} playsInline muted autoplay />
+      <video ref={video} playsInline muted autoplay onLoadedData={() => setCamera('on')} />
       {frame && <svg viewBox={`0 0 ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon points={frame.quad.map((p) => p.map(Math.round).join(',')).join(' ')} style={{ strokeWidth: frame.w / 110 }} /></svg>}
       <div class="bar a">
         <RoundButton icon="x" label="撮影をやめる" onClick={() => { drop(front); onClose(); }} />
@@ -142,7 +141,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       </div>
       <div class="msg">
         {front && <button type="button" class="got gl" onClick={() => { const { photo, quad, turn } = front; URL.revokeObjectURL(front.url); setFront(null); setEditing({ photo, quad, turn, side: 'front', found: true }); }}><img src={front.url} alt="切り抜いた名刺" /><span>切り抜きました<small>タップで直せます</small></span></button>}
-        <p class="gl" role="status">{busy ? '切り抜いています' : camera === 'denied' && !front ? 'カメラを使えません。写真から読み込んでください' : front ? '裏面を撮るか、「裏はなし」を押してください' : left ? `残り${left}枚` : state.prefs.mode === 'now' ? '枠が名刺に合ったら撮影' : 'もらった日は空欄で登録します'}</p>
+        <p class="gl" role="status">{busy ? '切り抜いています' : camera === 'denied' && !front ? 'カメラを使えません。写真から読み込んでください' : camera === 'starting' ? 'カメラを準備しています' : front ? '裏面を撮るか、「裏はなし」を押してください' : left ? `残り${left}枚` : state.prefs.mode === 'now' ? '枠が名刺に合ったら撮影' : 'もらった日は空欄で登録します'}</p>
       </div>
       <div class="bar b">
         <RoundButton icon="img" label="写真から読み込む" onClick={() => picker.current?.click()} />

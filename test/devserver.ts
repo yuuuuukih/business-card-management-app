@@ -3,6 +3,7 @@
 // 自分のMacからしか届かない（127.0.0.1）。読み取りは偽物で、外部とは通信しない。
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { CardData } from '../src/shared/model';
 import { aiCard, aiMessage, startApp } from './harness';
 
@@ -19,13 +20,15 @@ export const PEOPLE: Partial<CardData>[] = [
   { ja: S('松本 恵', '北斗物流株式会社', ['経営企画室'], '室長代理', '仙台市青葉区一番町 0-6'), en: none, kana: 'まつもと めぐみ', companyKana: 'ほくとぶつりゅう', emails: ['matsumoto@example.co.jp'], phones: [{ kind: '代表', value: '022-000-0119' }], urls: [], seniority: '課長級', industry: '物流', occupation: '企画', unsure: ['kana', 'title'] },
 ];
 
-export async function startDev(port: number, people: Partial<CardData>[] = PEOPLE) {
+/** portを0にすると、空いているポートを使う */
+export async function startDev(wanted: number, people: Partial<CardData>[] = PEOPLE) {
   const app = await startApp();
   app.ai.reply = (_body, n) => ({ json: aiMessage(aiCard(people[(n - 1) % people.length]!)), delay: 250 });
   /** true にすると、ログインが切れたときのAccessの振る舞いをまねる */
   const session = { expired: false, offline: false };
   // 本物の画像。表面とその縮小版
   const photos = [[new Uint8Array(readFileSync('test/fixtures/card.jpg')), new Uint8Array(readFileSync('test/fixtures/card-thumb.jpg'))]];
+  let port = wanted;
   const server = createServer(async (req, res) => {
     try {
       if (session.offline) return void req.socket.destroy();
@@ -44,6 +47,7 @@ export async function startDev(port: number, people: Partial<CardData>[] = PEOPL
       res.writeHead(502).end(String(error));
     }
   });
-  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
-  return { app, photos, session, message: () => aiMessage(aiCard(people[0]!)), stop: async () => { server.close(); await app.stop(); } };
+  await new Promise<void>((done, fail) => server.once('error', fail).listen(wanted, '127.0.0.1', done));
+  port = (server.address() as AddressInfo).port;
+  return { url: `http://localhost:${port}`, app, photos, session, message: () => aiMessage(aiCard(people[0]!)), stop: async () => { const closed = new Promise((done) => server.close(done)); server.closeAllConnections(); await closed; await app.stop(); } };
 }

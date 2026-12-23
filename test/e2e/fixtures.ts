@@ -11,7 +11,8 @@ export interface Desk { desk?: string; card?: string; seed?: number; name?: stri
 /** 机に名刺を置いた写真を描く道具と、偽のカメラ */
 const PHOTO = `${readFileSync('mockups/card-crop.js', 'utf8')}\n${readFileSync('mockups/sample-photo.js', 'utf8')}
 window.__photo = (o = {}) => SamplePhoto.make({ desk: 'wood', card: 'white', seed: 5, w: 1200, h: 1600, zoom: 0.8, ...o });
-navigator.mediaDevices.getUserMedia = async () => {
+// WebKitはnavigator.mediaDevicesを作り直すことがあり、直接付けた偽物は消える。型のほうに付ける
+MediaDevices.prototype.getUserMedia = async () => {
   window.__camera = (window.__camera || 0) + 1;
   const c = document.createElement('canvas'), x = c.getContext('2d');
   c.width = 1200; c.height = 1600;
@@ -24,12 +25,12 @@ navigator.mediaDevices.getUserMedia = async () => {
 
 export const test = base.extend<{ dev: Dev; url: string; people: Partial<CardData>[] }>({
   people: [[], { option: true }],
-  dev: async ({ people }, use, info) => {
-    const dev = await startDev(8900 + info.parallelIndex, people.length ? people : undefined);
+  dev: async ({ people }, use) => {
+    const dev = await startDev(0, people.length ? people : undefined);
     await use(dev);
     await dev.stop();
   },
-  url: async ({ dev: _dev }, use, info) => use(`http://localhost:${8900 + info.parallelIndex}`),
+  url: async ({ dev }, use) => use(dev.url),
   page: async ({ page, url }, use, info) => {
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(`例外: ${e.message}`));

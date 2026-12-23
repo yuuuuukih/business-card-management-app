@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.base.json", "compilerOptions": { "lib": ["ES2025", "DOM", "DOM.Iterable", "DOM.AsyncIterable"], "types": ["vite/client"], "jsx": "react-jsx", "jsxImportSource": "preact", "noUncheckedIndexedAccess": false }, "include": ["src/web", "src/shared"] }

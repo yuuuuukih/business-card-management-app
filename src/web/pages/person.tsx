@@ -1,0 +1,174 @@
+import type { ComponentChildren, CSSProperties } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { INDUSTRIES, LIMITS, OCCUPATIONS, SENIORITIES } from '../../shared/constants';
+import type { Card, Person } from '../../shared/model';
+import { shortCompany } from '../../shared/text';
+import { removeCard, removePerson } from '../actions';
+import { api } from '../lib/api';
+import { mailLink, mapLink, telLink, webLink } from '../lib/links';
+import { companyOf, dayText, roleOf, titleOf } from '../lib/listing';
+import { attempt, cardsOf, put, state, toast, update } from '../store';
+import { CardFace, hueOf } from '../ui/cards';
+import { Icon, type IconName } from '../ui/icon';
+import { Chips, Confirm, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
+
+const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] as const);
+
+/** 1行分の情報。リンクにできる形なら、タップで開く */
+function Line({ label, value, icon = 'copy', href }: { label: string; value: string; icon?: IconName; href?: string | null }) {
+  const inner = <><span>{label}</span><b>{value}</b><Icon name={href ? icon : 'copy'} /></>;
+  return href ? <a class="kv" href={href} {...(href.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{inner}</a> : <button type="button" class="kv" onClick={() => void copy(value)}>{inner}</button>;
+}
+
+/** 入力が止まったら保存する。保存できるまで、書いた文字は画面に残す */
+function Memo({ person }: { person: Person }) {
+  const box = useRef<HTMLTextAreaElement>(null), timer = useRef(0), saving = useRef(false), dirty = useRef(false);
+  const [note, setNote] = useState('');
+  const save = async () => {
+    clearTimeout(timer.current);
+    if (!dirty.current || saving.current) return;
+    const latest = state.people.get(person.id), text = box.current?.value;
+    if (!latest || text === undefined) return;
+    saving.current = true;
+    dirty.current = false;
+    setNote('保存しています');
+    const r = await attempt(() => api.patchPerson(latest, { memo: text }));
+    saving.current = false;
+    if (r) put({ person: r });
+    else dirty.current = true;
+    setNote(r ? '保存しました' : '保存できていません');
+    if (dirty.current) timer.current = window.setTimeout(save, 4000);
+  };
+  const onInput = () => { dirty.current = true; setNote(''); clearTimeout(timer.current); timer.current = window.setTimeout(save, 900); };
+  useEffect(() => {
+    const flush = () => { if (document.visibilityState === 'hidden') void save(); };
+    document.addEventListener('visibilitychange', flush);
+    return () => { document.removeEventListener('visibilitychange', flush); void save(); };
+  }, []);
+  const stamp = () => {
+    const el = box.current!, d = new Date(), head = `${d.getMonth() + 1}/${d.getDate()} `;
+    el.value = el.value ? `${head}\n${el.value}` : head;
+    el.focus();
+    el.setSelectionRange(head.length, head.length);
+    onInput();
+  };
+  return (
+    <>
+      <Heading side={<button type="button" class="txt" onClick={stamp}>今日の日付を入れる</button>}>メモ</Heading>
+      <textarea ref={box} class="memo" aria-label="メモ" maxLength={LIMITS.memo} placeholder="会った場面、話したこと、好きなもの。なんでも自由に。" defaultValue={person.memo} onInput={onInput} onBlur={() => void save()} />
+      <p class="saved" role="status">{note}</p>
+    </>
+  );
+}
+
+export function PersonPage({ id, cardId, back }: { id: string; cardId: string; back: () => void }) {
+  const person = state.people.get(id), cards = cardsOf(id);
+  const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
+  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [scrolled, setScrolled] = useState(false);
+  useEffect(() => { if (!person) back(); }, [!person]);
+  if (!person) return null;
+  const card = cards.find((c) => c.id === chosen) ?? cards[0];
+
+  const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
+  const patchCard = async (c: Card, patch: Parameters<typeof api.patchCard>[1]) => { const r = await attempt(() => api.patchCard(c, patch)); if (r) put({ card: r }); return r; };
+  const patchPerson = async (patch: Parameters<typeof api.patchPerson>[1]) => { const r = await attempt(() => api.patchPerson(state.people.get(id)!, patch)); if (r) put({ person: r }); };
+  const split = async (c: Card) => {
+    const r = await attempt(() => api.split(c, crypto.randomUUID(), { name: c.data.ja.name || c.data.en.name || person.name, kana: c.data.kana, romaji: c.data.en.name, industry: c.data.industry, occupation: c.data.occupation }));
+    if (r) { put(r); setChosen(''); toast(`${r.person.name}さんとして分けました`); }
+  };
+
+  let body: ComponentChildren = null;
+  if (card) {
+    const { ja, en, phones, emails, urls } = card.data, hasEn = Boolean(en.company || en.title || en.address || en.department.length), hasJa = Boolean(ja.company || ja.title || ja.address || ja.name);
+    const showEn = !hasJa || (lang === 'en' && hasEn), side = showEn ? en : ja;
+    const title = showEn && en.name ? en.name : person.name, under = showEn && en.name && hasJa ? person.name : [person.kana, hasJa ? person.romaji : ''].filter(Boolean).join('　');
+    const tels = phones.filter((p) => p.kind !== 'FAX').flatMap((p) => { const href = telLink(p.value); return href ? [{ label: p.kind, value: p.value, href }] : []; });
+    const mails = emails.flatMap((v) => { const href = mailLink(v); return href ? [{ label: 'メール', value: v, href }] : []; });
+    const maps = [side.address].flatMap((v) => { const href = mapLink(v); return href ? [{ label: '住所', value: v, href }] : []; });
+    const quick = (kind: 'tel' | 'mail' | 'map', text: string, options: { label: string; value: string; href: string }[]) =>
+      options.length === 1 ? <a href={options[0]!.href} {...(kind === 'map' ? { target: '_blank', rel: 'noopener noreferrer' } : {})}><Icon name={kind} />{text}</a> : <button type="button" disabled={!options.length} onClick={() => setSheet(kind)}><Icon name={kind} />{text}</button>;
+    const options = sheet === 'tel' ? tels : sheet === 'mail' ? mails : maps;
+    body = (
+      <>
+        <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
+          <div class={`big ${flipped ? 'flip' : ''}`} key={`${card.id}${flipped}`}><CardFace card={card} side={flipped ? 'back' : 'front'} full /></div>
+          <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}</div>
+        </div>
+        {cards.length > 1 && (
+          <>
+            <Heading>この人の名刺 {cards.length}枚</Heading>
+            <div class="pick">
+              {cards.map((c) => (
+                <button type="button" key={c.id} aria-pressed={c.id === card.id} onClick={() => pick(c)}>
+                  <span class="th"><CardFace card={c} /></span>
+                  <span class={`st ${c.isCurrent ? 'now' : ''}`}>{c.isCurrent ? '現在' : '過去'}</span>
+                  <b>{shortCompany(companyOf(c))}</b><span>{titleOf(c) || roleOf(c)}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <div class="who"><h1>{title}</h1><p>{under}</p></div>
+        <div class="act">{quick('tel', '電話', tels)}{quick('mail', 'メール', mails)}{quick('map', '地図', maps)}</div>
+        <Heading side={hasJa && hasEn ? <Segments items={[['ja', '日本語'], ['en', 'English']] as const} value={showEn ? 'en' : 'ja'} onChange={(v) => { setLang(v); if (card.hasBack) setFlipped(v === 'en'); }} label="言語" /> : undefined}>名刺の情報</Heading>
+        <div class="pnl">
+          {!card.isCurrent && <p class="past">過去の名刺の情報です</p>}
+          {side.company && <Line label="会社" value={side.company} />}
+          {side.department.length > 0 && <Line label="部署" value={side.department.join(' ')} />}
+          {side.title && <Line label="役職" value={side.title} />}
+          {phones.map((p, i) => <Line key={`p${i}`} label={p.kind} value={p.value} icon="tel" href={p.kind === 'FAX' ? null : telLink(p.value)} />)}
+          {emails.map((v, i) => <Line key={`e${i}`} label="メール" value={v} icon="mail" href={mailLink(v)} />)}
+          {side.address && <Line label="住所" value={side.address} icon="map" href={mapLink(side.address)} />}
+          {urls.map((v, i) => <Line key={`u${i}`} label="URL" value={v} icon="web" href={webLink(v)} />)}
+          <button type="button" class="kv" onClick={() => setSheet('date')}><span>もらった日</span><b>{card.receivedOn ? dayText(card.receivedOn) : '不明'}</b><Icon name="cal" /></button>
+        </div>
+        <Memo key={id} person={person} />
+        <Heading side={<button type="button" class="txt" onClick={() => setSheet('tags')}>直す</button>}>タグ</Heading>
+        <div class="tg"><span>{person.industry}</span><span>{person.occupation}</span><span>{card.data.seniority}</span></div>
+        {cards.length > 1 && (
+          <>
+            <Heading>所属の移り変わり</Heading>
+            <ul class="pnl line">
+              {[...cards].sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || (b.receivedOn ?? '').localeCompare(a.receivedOn ?? '')).map((c) => (
+                <li key={c.id} class={c.isCurrent ? 'now' : ''}><b>{companyOf(c)}</b>{roleOf(c)}<br /><span><span class={`st ${c.isCurrent ? 'now' : ''}`}>{c.isCurrent ? '現在' : '過去'}</span>　{dayText(c.receivedOn)}</span></li>
+              ))}
+            </ul>
+          </>
+        )}
+        <Sheet open={sheet === 'date'} onClose={() => setSheet(null)} title="もらった日">
+          <div class="pnl"><label class="f" for="received"><span>日付</span><input id="received" type="date" max="2100-12-31" value={card.receivedOn ?? ''} onChange={(e) => void patchCard(state.cards.get(card.id)!, { receivedOn: e.currentTarget.value || null })} /></label></div>
+          <div class="act2"><button type="button" class="btn" onClick={() => { void patchCard(state.cards.get(card.id)!, { receivedOn: null }); setSheet(null); }}>不明にする</button></div>
+        </Sheet>
+        <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title="タグを直す">
+          <h3 class="gh">業種</h3><Chips items={pairs(INDUSTRIES)} value={person.industry} onChange={(industry) => void patchPerson({ industry })} />
+          <h3 class="gh">職種</h3><Chips items={pairs(OCCUPATIONS)} value={person.occupation} onChange={(occupation) => void patchPerson({ occupation })} />
+          <h3 class="gh">役職の階層（{shortCompany(companyOf(card))}）</h3><Chips items={pairs(SENIORITIES)} value={card.data.seniority} onChange={(seniority) => { const c = state.cards.get(card.id)!; void patchCard(c, { data: { ...c.data, seniority } }); }} />
+        </Sheet>
+        <Sheet open={sheet === 'tel' || sheet === 'mail' || sheet === 'map'} onClose={() => setSheet(null)} title={sheet === 'tel' ? '電話をかける' : 'メールを書く'}>
+          <div class="pnl">{options.map((o) => <Line key={o.href} label={o.label} value={o.value} icon={sheet === 'tel' ? 'tel' : 'mail'} href={o.href} />)}</div>
+        </Sheet>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
+        {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={id} person={person} /></>}
+      </div>
+      <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>
+      <Menu open={menu} onClose={() => setMenu(false)} items={[
+        ...(card ? [
+          { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => update({ pages: [...state.pages, { kind: 'edit', cardId: card.id }] }) },
+          { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, { isCurrent: !card.isCurrent }) },
+        ] : []),
+        ...(card && cards.length > 1 ? [
+          { text: 'この名刺を別の人に分ける', icon: 'cut' as const, onSelect: () => void split(card) },
+          { text: 'この名刺だけ消す', icon: 'bin' as const, danger: true, onSelect: () => { setChosen(''); void removeCard(card); } },
+        ] : []),
+        { text: 'この人をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: () => setAsk(true) },
+      ]} />
+      <Confirm open={ask} onClose={() => setAsk(false)} title="ゴミ箱へ移しますか？" text={`${person.name}さんと、名刺${cards.length}枚を移します。30日のあいだは元に戻せます。`} action="ゴミ箱へ移す" onYes={async () => { if (await removePerson(person)) back(); }} />
+    </>
+  );
+}

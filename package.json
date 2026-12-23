@@ -7,8 +7,11 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json",
+    "dev": "node --no-warnings scripts/dev.mjs",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json",
     "test": "node scripts/test.mjs",
+    "test:e2e": "node --no-warnings scripts/e2e.mjs",
     "test:mutation": "node scripts/mutate.mjs"
   },
   "dependencies": {

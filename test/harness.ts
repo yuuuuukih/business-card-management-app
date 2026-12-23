@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
 import { convertV4MiniflareOptions, Miniflare, Response as MfResponse } from 'miniflare';
 import { unstable_getMiniflareWorkerOptions } from 'wrangler';
+import { aiCard, aiMessage } from './harness-data';
 import { encodeUpload } from '../src/shared/upload';
-import { emptyCardData, type Card, type CardData } from '../src/shared/model';
+import type { Card } from '../src/shared/model';
 
 export const TEAM = 'https://test-team.cloudflareaccess.com';
 export const AUD = 'a'.repeat(64);
@@ -18,22 +19,7 @@ export const jwk = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256'
 
 export type AiReply = (body: any, call: number) => { status?: number; json?: unknown; delay?: number; text?: string } | Promise<{ status?: number; json?: unknown; delay?: number; text?: string }>;
 
-export const aiCard = (over: Partial<CardData> = {}): CardData => ({
-  ...emptyCardData(),
-  ja: { name: '見本 一郎', company: '株式会社みほん製作所', department: ['営業本部', '第一営業部'], title: '課長', address: '東京都架空区見本町 0-1-2' },
-  kana: 'みほん いちろう',
-  companyKana: 'みほんせいさくしょ',
-  phones: [{ kind: '代表', value: '03-0000-0100' }],
-  emails: ['mihon@example.co.jp'],
-  urls: ['https://example.co.jp/'],
-  seniority: '課長級',
-  industry: '製造',
-  occupation: '営業',
-  rawText: '株式会社みほん製作所\n見本 一郎',
-  ...over,
-});
-
-export const aiMessage = (data: unknown, stop = 'end_turn') => ({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data) }], stop_reason: stop, stop_sequence: null, usage: { input_tokens: 5000, output_tokens: 600 } });
+export { aiCard, aiMessage };
 
 export interface App {
   mf: Miniflare;

@@ -13,17 +13,22 @@ const match = (a: Partial<CardData>, b: Partial<CardData>, name = '別 人') => 
 
 describe('同じ人かもしれない名刺を見つける', () => {
   test('字体、空白、全角半角の違いがあっても、氏名で見つかる', () => {
-    for (const [a, b] of [['髙橋 健太郎', '高橋健太郎'], ['渡邊 亮', '渡辺　亮'], ['山﨑 翔', '山崎 翔'], ['齋藤 花', '斎藤 花'], ['濵田 修', '浜田 修'], ['𠮷田 進', '吉田 進'], ['ﾔﾏﾀﾞ ﾀﾛｳ', 'ヤマダ タロウ']] as const) assert.equal(match({ ja: side(a) }, { ja: side(b) })?.name, true, `${a} / ${b}`);
+    for (const [a, b] of [['髙橋 健太郎', '高橋健太郎'], ['渡邊 亮', '渡辺　亮'], ['山﨑 翔', '山崎 翔'], ['齋藤 花', '斎藤 花'], ['濵田 修', '浜田 修'], ['𠮷田 進', '吉田 進'], ['ﾔﾏﾀﾞ ﾀﾛｳ', 'ヤマダ タロウ']] as const) assert.equal(match({ ja: side(a) }, { ja: side(b) })?.name, 'same', `${a} / ${b}`);
   });
   test('ローマ字は、姓名の順が逆でも見つかる', () => {
-    assert.equal(match({ ja: side(''), en: side('Kentaro Takahashi') }, { ja: side(''), en: side('TAKAHASHI, Kentaro') })?.name, true);
+    assert.equal(match({ ja: side(''), en: side('Kentaro Takahashi') }, { ja: side(''), en: side('TAKAHASHI, Kentaro') })?.name, 'same');
   });
   test('改姓しても、メールか携帯で見つかる', () => {
-    assert.equal(match({ ja: side('新姓 花子'), emails: ['Hanako@example.com'] }, { ja: side('旧姓 花子'), emails: ['hanako@example.com'] })?.email, true);
-    assert.equal(match({ ja: side('新姓 花子'), phones: [{ kind: '携帯', value: '+81 90-0000-0001' }] }, { ja: side('旧姓 花子'), phones: [{ kind: '携帯', value: '090 0000 0001' }] })?.phone, true);
+    assert.equal(match({ ja: side('新姓 花子'), emails: ['Hanako@example.com'] }, { ja: side('旧姓 花子'), emails: ['hanako@example.com'] })?.email, 'same');
+    assert.equal(match({ ja: side('新姓 花子'), phones: [{ kind: '携帯', value: '+81 90-0000-0001' }] }, { ja: side('旧姓 花子'), phones: [{ kind: '携帯', value: '090 0000 0001' }] })?.phone, 'same');
   });
   test('会社の代表電話や共用のメールだけでは、同じ人と見なさない', () => {
     assert.equal(match({ ja: side('甲 一', '同じ会社'), emails: ['info@example.com'], phones: [{ kind: '代表', value: '03-0000-0000' }] }, { ja: side('乙 二', '同じ会社'), emails: ['info@example.com'], phones: [{ kind: '代表', value: '03-0000-0000' }] }), undefined);
+  });
+  test('見比べの結果は、比べられない項目を「違う」と言わない', () => {
+    const tel = (value: string) => [{ kind: '代表' as const, value }];
+    assert.deepEqual(match({ ja: side('甲 一', '株式会社みほん'), phones: tel('03-0000-0001'), emails: ['a@example.com'] }, { ja: side('甲 一', 'みほん'), phones: tel('03 0000 0001'), emails: [] }), { name: 'same', email: 'none', phone: 'same', company: 'same' });
+    assert.deepEqual(match({ ja: side('甲 一', 'みほん'), phones: tel('03-0000-0001'), emails: ['a@example.com'] }, { ja: side('甲 一', 'べつの'), phones: tel('03-0000-0002'), emails: ['b@example.com'] }), { name: 'same', email: 'diff', phone: 'diff', company: 'diff' });
   });
   test('氏名が空の名刺どうしを、同じ人と見なさない', () => {
     assert.equal(match({ ja: side('') }, { ja: side('') }), undefined);

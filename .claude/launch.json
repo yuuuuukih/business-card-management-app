@@ -1,0 +1,4 @@
+{
+  "version": "0.0.1",
+  "configurations": [{ "name": "dev", "runtimeExecutable": "node", "runtimeArgs": ["--no-warnings", "scripts/dev.mjs"], "port": 8788 }]
+}

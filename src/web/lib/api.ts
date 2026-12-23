@@ -1,0 +1,99 @@
+import type { Card, CardData, ImageSide, Person } from '../../shared/model';
+import { encodeUpload } from '../../shared/upload';
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string) {
+    super(code);
+  }
+}
+
+let onSignedOut: () => void = () => {};
+export const whenSignedOut = (fn: () => void) => { onSignedOut = fn; };
+
+async function send(method: string, path: string, init: { body?: BodyInit; type?: string; signal?: AbortSignal } = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      // このヘッダーがあると、ログインが切れたときAccessは転送ではなく401を返す
+      headers: { 'X-Requested-With': 'XMLHttpRequest', ...(init.type ? { 'Content-Type': init.type } : {}) },
+      body: init.body ?? null,
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'manual',
+      signal: init.signal ?? null,
+    });
+  } catch {
+    throw new ApiError(0, 'offline');
+  }
+  if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
+    onSignedOut();
+    throw new ApiError(401, 'signed_out');
+  }
+  if (!res.ok) {
+    const code = await res.json().then((v: { error?: unknown }) => (typeof v.error === 'string' ? v.error : 'unknown'), () => 'unknown');
+    throw new ApiError(res.status, code);
+  }
+  return res;
+}
+
+const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body === undefined ? {} : { body: JSON.stringify(body), type: 'application/json' })).json() as Promise<T>;
+
+async function everything<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  for (let after = ''; ; ) {
+    const page = await call<{ items: T[]; next: string | null }>('GET', `${path}${after}`);
+    items.push(...page.items);
+    if (!page.next) return items;
+    after = `?after=${page.next}`;
+  }
+}
+
+export interface TrashItem {
+  kind: 'people' | 'cards';
+  id: string;
+  name: string;
+  detail: string;
+  deletedAt: number;
+  version: number;
+}
+type PersonInput = Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'>;
+
+export const api = {
+  people: () => everything<Person>('/api/people'),
+  cards: () => everything<Card>('/api/cards'),
+  open: async () => (await call<{ items: Card[] }>('GET', '/api/open')).items,
+  upload: async (id: string, receivedOn: string | null, images: Uint8Array[]) => (await send('POST', '/api/cards', { body: encodeUpload({ id, receivedOn }, images) as Uint8Array<ArrayBuffer>, type: 'application/octet-stream' })).json() as Promise<Card>,
+  image: async (id: string, side: ImageSide, signal?: AbortSignal) => (await send('GET', `/api/cards/${id}/image/${side}`, signal ? { signal } : {})).blob(),
+  patchCard: (c: Card, patch: { data?: CardData; receivedOn?: string | null; isCurrent?: boolean }) => call<Card>('PATCH', `/api/cards/${c.id}`, { version: c.version, ...patch }),
+  patchPerson: (p: Person, patch: Partial<PersonInput & { memo: string }>) => call<Person>('PATCH', `/api/people/${p.id}`, { version: p.version, ...patch }),
+  fileNew: (c: Card, personId: string, person: PersonInput) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/file`, { mode: 'new', version: c.version, personId, person, data: c.data }),
+  merge: (c: Card, personId: string, isCurrent: boolean, pastCardIds: string[]) => call<{ card: Card; person: Person; madePast: string[] }>('POST', `/api/cards/${c.id}/file`, { mode: 'merge', version: c.version, personId, data: c.data, isCurrent, pastCardIds }),
+  unfile: (c: Card) => call<{ card: Card; removedPersonId: string | null; restored: string[] }>('POST', `/api/cards/${c.id}/unfile`, { version: c.version }),
+  split: (c: Card, personId: string, person: PersonInput) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/split`, { version: c.version, personId, person }),
+  retry: (c: Card) => call<Card>('POST', `/api/cards/${c.id}/retry`, { version: c.version }),
+  trashCard: (c: Card) => call('DELETE', `/api/cards/${c.id}`, { version: c.version }),
+  trashPerson: (p: Person) => call('DELETE', `/api/people/${p.id}`, { version: p.version }),
+  trash: async () => (await call<{ items: TrashItem[] }>('GET', '/api/trash')).items.sort((a, b) => b.deletedAt - a.deletedAt),
+  restore: (t: TrashItem) => call('POST', `/api/trash/${t.kind}/${t.id}/restore`, { version: t.version }),
+  destroy: (t: TrashItem) => call('DELETE', `/api/trash/${t.kind}/${t.id}`, { version: t.version }),
+};
+
+const MESSAGES: Record<string, string> = {
+  offline: '通信できませんでした。電波の届く場所でもう一度お試しください',
+  signed_out: 'ログインし直してください',
+  conflict: 'ほかの操作で変わっていたため、読み直しました',
+  too_large: '画像が大きすぎます',
+  bad_image: 'この画像は登録できません',
+};
+export const messageOf = (error: unknown): string => (error instanceof ApiError && MESSAGES[error.code]) || 'うまくいきませんでした。もう一度お試しください';
+
+export const READ_ERRORS: Record<string, string> = {
+  daily_limit: '今日の読み取り上限に達しました。明日もう一度お試しください',
+  ai_key: 'Claude APIのキーが正しくありません',
+  ai_credit: 'Claude APIの残高が足りません',
+  ai_busy: 'Claude APIが混み合っています',
+  ai_unreachable: 'Claude APIにつながりませんでした',
+  ai_refused: 'この画像は読み取りを断られました',
+  image_missing: '画像が見つかりません',
+};

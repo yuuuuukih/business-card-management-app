@@ -1,0 +1,128 @@
+// 一覧の検索、並べ替え、グループ分け
+import type { Card, Person } from '../../shared/model';
+import { compareReading, fold, shortCompany } from '../../shared/text';
+import { cardsOf, state, type Group, type Order } from '../store';
+
+export interface Row {
+  person: Person;
+  card: Card | null;
+  /** 検索で、どこに一致したか */
+  hit: string;
+}
+export interface Section {
+  key: string;
+  title: string;
+  rows: Row[];
+  children?: Section[];
+}
+
+export const companyOf = (c: Card): string => c.data.ja.company || c.data.en.company;
+export const titleOf = (c: Card): string => c.data.ja.title || c.data.en.title;
+export const departmentOf = (c: Card): string[] => (c.data.ja.department.length ? c.data.ja.department : c.data.en.department);
+export const roleOf = (c: Card): string => [...departmentOf(c), titleOf(c)].filter(Boolean).join(' ');
+export const nameOf = (c: Card): string => c.data.ja.name || c.data.en.name;
+
+export const dayText = (d: string | null): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? '');
+  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : 'もらった日は不明';
+};
+export const today = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** 今の所属。すべて過去なら、一番新しいもの */
+export function currentCards(personId: string): Card[] {
+  const cards = cardsOf(personId), now = cards.filter((c) => c.isCurrent);
+  return now.length ? now : cards.slice(0, 1);
+}
+
+// 照合用の文字列は作るのに手間がかかるので、名刺の版が変わるまで使い回す
+const folded = new WeakMap<object, string[]>();
+function texts(target: Card | Person): string[] {
+  const saved = folded.get(target);
+  if (saved) return saved;
+  const list =
+    'data' in target
+      ? [target.data.ja, target.data.en].flatMap((s) => [s.name, s.company, s.department.join(''), s.title, s.address]).concat(target.data.companyKana, target.data.phones.map((p) => p.value.replace(/\D/g, '')), target.data.emails, target.data.urls, target.data.rawText)
+      : [target.name, target.kana, target.romaji];
+  const result = list.map(fold);
+  folded.set(target, result);
+  return result;
+}
+
+function hitOf(person: Person, cards: Card[], query: string): string | null {
+  if (!query) return '';
+  const has = (v: string) => v.includes(query);
+  if (texts(person).some(has)) return '';
+  const card = cards.find((c) => texts(c).some(has));
+  if (card) return card.isCurrent ? '' : `過去の名刺に一致: ${shortCompany(companyOf(card))} ${titleOf(card)}`;
+  const line = person.memo.split('\n').find((l) => fold(l).includes(query));
+  if (line) return `メモに一致: ${line.trim().slice(0, 60)}`;
+  return [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].some((t) => has(fold(t))) ? 'タグに一致' : null;
+}
+
+const RANKS = [/会長|社長|代表|取締役|理事|所長|院長|店主|オーナー|弁護士|税理士|会計士|CEO|CTO|CFO|COO|President|Founder|Partner/i, /本部長|執行役員|事業部長|Vice President|VP/i, /(?<!副)部長|支店長|工場長|教頭|General Manager|Director|Head/i, /副部長|次長|室長|副編集長|編集長/, /課長|マネージャー|マネジャー|Manager/i, /主任|係長|リーダー|講師|Lead|Senior/i];
+const rankOf = (title: string): number => { const i = RANKS.findIndex((r) => r.test(title)); return i < 0 ? RANKS.length : i; };
+const reading = (p: Person): string => fold(p.kana || p.romaji || p.name);
+const newest = (p: Person): string => cardsOf(p.id).reduce((max, c) => ((c.receivedOn ?? '') > max ? c.receivedOn! : max), '');
+
+const ORDER: Record<Order, (a: Row, b: Row) => number> = {
+  name: (a, b) => compareReading(reading(a.person), reading(b.person)),
+  lv: (a, b) => (a.card ? rankOf(titleOf(a.card)) : 9) - (b.card ? rankOf(titleOf(b.card)) : 9) || ORDER.name(a, b),
+  new: (a, b) => newest(b.person).localeCompare(newest(a.person)) || ORDER.name(a, b),
+};
+
+const ROWS = 'あかさたなはまやらわ';
+function rowName(person: Person): string {
+  const first = reading(person).normalize('NFD')[0] ?? '';
+  if (/[a-z0-9]/.test(first)) return 'A–Z';
+  if (first < 'あ' || first > 'ん') return 'その他';
+  let row = 'あ';
+  for (const r of ROWS) if (first >= r) row = r;
+  return `${row}行`;
+}
+const rowOrder = (title: string): number => { const i = ROWS.indexOf(title[0]!); return i >= 0 && title.endsWith('行') ? i : title === 'A–Z' ? 50 : 60; };
+
+const gather = <T>(items: T[], key: (item: T) => string): Map<string, T[]> => {
+  const out = new Map<string, T[]>();
+  for (const item of items) { const k = key(item); const list = out.get(k); list ? list.push(item) : out.set(k, [item]); }
+  return out;
+};
+
+export interface Listing {
+  sections: Section[];
+  people: number;
+  companies: number | null;
+}
+
+export function buildListing(group: Group): Listing {
+  const query = fold(state.query), { industry, occupation, seniority } = state.filter, byCompany = group === 'co' || group === 'dep';
+  const matched = [...state.people.values()].flatMap((person) => {
+    const cards = cardsOf(person.id);
+    if ((industry && person.industry !== industry) || (occupation && person.occupation !== occupation) || (seniority && !cards.some((c) => c.isCurrent && c.data.seniority === seniority))) return [];
+    const hit = hitOf(person, cards, query);
+    return hit === null ? [] : [{ person, hit }];
+  });
+  // 会社でまとめるときは、兼務している人を両方の会社に出す
+  const rows: Row[] = matched.flatMap(({ person, hit }) => { const now = currentCards(person.id); return (byCompany ? now : now.slice(0, 1)).map((card) => ({ person, card, hit })).concat(now.length ? [] : [{ person, card: null as never, hit }]); });
+  rows.sort(ORDER[state.prefs.order[group]]);
+
+  let sections: Section[];
+  if (group === 'none') sections = [{ key: 'none', title: '', rows }];
+  else if (group === 'm') {
+    sections = [...gather(rows, (r) => newest(r.person).slice(0, 7))].sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => ({ key: `m|${k}`, title: k ? `${k.slice(0, 4)}年${Number(k.slice(5))}月` : 'もらった日は不明', rows: v }));
+  } else if (group === 'row') sections = [...gather(rows, (r) => rowName(r.person))].sort((a, b) => rowOrder(a[0]) - rowOrder(b[0])).map(([k, v]) => ({ key: `row|${k}`, title: k, rows: v }));
+  else {
+    const yomi = (r: Row) => fold(r.card?.data.companyKana || shortCompany(r.card ? companyOf(r.card) : ''));
+    // 字体や「株式会社」の位置が違っても、同じ会社としてまとめる
+    sections = [...gather(rows, (r) => (r.card ? fold(shortCompany(companyOf(r.card))) : ''))]
+      .sort((a, b) => compareReading(yomi(a[1][0]!), yomi(b[1][0]!)))
+      .map(([k, v]) => {
+        const section: Section = { key: `${group}|${k}`, title: (v[0]!.card && companyOf(v[0]!.card)) || '会社の記載なし', rows: v };
+        if (group === 'dep') section.children = [...gather(v, (r) => (r.card ? (departmentOf(r.card)[0] ?? '') : ''))].sort((a, b) => Number(!a[0]) - Number(!b[0]) || compareReading(fold(a[0]), fold(b[0]))).map(([d, w]) => ({ key: `dep|${k}|${d}`, title: d || '部署の記載なし', rows: w }));
+        return section;
+      });
+  }
+  return { sections, people: matched.length, companies: byCompany ? sections.length : null };
+}

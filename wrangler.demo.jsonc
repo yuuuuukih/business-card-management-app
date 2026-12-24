@@ -1,0 +1,10 @@
+// 公開デモ（だれでも開ける）の設定。本番の wrangler.jsonc とは別のもの。
+// 画面のファイルと架空の名刺だけを置く。処理（main）、データベース、画像の置き場、キュー、定期実行、秘密の値を、ここに書き足さないこと
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "meishi-demo",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./dist-demo" }
+}

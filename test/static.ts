@@ -1,4 +1,4 @@
-// 組み立てたデモを、公開先（Cloudflare Pages）と同じように配る小さなサーバー。_headers の守りの設定も付ける
+// 組み立てたデモを、公開先と同じように配る小さなサーバー。_headers の守りの設定も付ける
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { extname } from 'node:path';

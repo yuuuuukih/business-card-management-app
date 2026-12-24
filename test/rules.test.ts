@@ -18,7 +18,7 @@ test('公開の設定', () => {
 });
 
 test('GitHubに置くファイルに、秘密情報らしいものがない', () => {
-  const all = ['src', 'test', 'scripts', 'docs', 'migrations', '.github'].flatMap(files).concat('wrangler.jsonc', 'package.json', 'README.md', '.gitignore').filter((f) => !/\.(jpg|png)$/.test(f));
+  const all = ['src', 'test', 'scripts', 'docs', 'migrations', '.github'].flatMap(files).concat('wrangler.jsonc', 'wrangler.demo.jsonc', 'package.json', 'README.md', '.gitignore').filter((f) => !/\.(jpg|png)$/.test(f));
   for (const f of all) assert.ok(!/sk-ant-[A-Za-z0-9]|gh[pousr]_[A-Za-z0-9]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|\/Users\/[a-z]/.test(readFileSync(f, 'utf8')), f);
 });
 
@@ -55,8 +55,20 @@ test('公開デモは、本番と別の場所に置き、本物のサーバー�
   for (const { f, text } of code('src/demo')) assert.ok(!/anthropic|workers\.dev|XMLHttpRequest|WebSocket|sendBeacon|EventSource|RTCPeerConnection|worker\/(api|reader|index)/i.test(text), f);
   // 本番の画面から、デモの裏側や見本を読み込まない
   for (const { f, text } of code('src/web')) assert.ok(!/from '.*\/demo\/|import\('.*\/demo\//.test(text), f);
+  // 設定に、処理もデータも秘密の値も書かない。書いてよい項目を決めておく
+  const raw = readFileSync('wrangler.demo.jsonc', 'utf8'), c = unstable_readConfig({ config: 'wrangler.demo.jsonc' }) as any;
+  assert.deepEqual(Object.keys(JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ''))), ['$schema', 'name', 'compatibility_date', 'workers_dev', 'preview_urls', 'assets']);
+  assert.equal(c.name, 'meishi-demo');
+  assert.equal(c.main, undefined);
+  assert.equal(c.preview_urls, false);
+  assert.match(c.assets.directory, /dist-demo$/);
+  assert.equal(c.assets.binding, undefined);
+  assert.notEqual(c.name, unstable_readConfig({ config: 'wrangler.jsonc' }).name, '本番を上書きしない');
+  // wrangler pages は、本番の設定を読んで本番のコピーを公開することがある
+  for (const f of files('scripts')) assert.ok(!/'pages'/.test(readFileSync(f, 'utf8')), f);
+  assert.match(readFileSync('scripts/release-demo.mjs', 'utf8'), /'deploy', '--config', CONFIG, '--message'/);
   // アドレスは、組み立て、公開、READMEでそろえる
-  const name = /PROJECT = '([a-z-]+)'/.exec(readFileSync('scripts/release-demo.mjs', 'utf8'))![1]!, url = `https://${name}.pages.dev`;
+  const url = /ADDRESS = '([^']+)\/'/.exec(readFileSync('scripts/release-demo.mjs', 'utf8'))![1]!;
   assert.ok(readFileSync('vite.config.ts', 'utf8').includes(`'${url}'`));
   assert.ok(readFileSync('README.md', 'utf8').includes(`(${url}/)`));
 });

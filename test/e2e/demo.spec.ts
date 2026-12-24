@@ -1,5 +1,5 @@
 // 公開デモ。だれでも開けるので、外へ何も送らないことと、本物につながらないことを確かめる
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { serveDemo } from '../static';
 import { audit, CAMERA, expect, plain, settled, type Page } from './fixtures';
 
@@ -138,8 +138,7 @@ test('組み立てたファイルが、本番とデモで混ざっていない',
   const read = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(js|css|html)$/.test(f)).map((f) => readFileSync(`${dir}/${f}`, 'utf8')).join('\n'), real = read('dist'), demo = read('dist-demo');
   expect(real.length).toBeGreaterThan(50_000);
   for (const word of ['デモ', '架空', '髙橋']) { expect(real).not.toContain(word); expect(demo).toContain(word); }
-  expect(demo).not.toMatch(/anthropic|workers\.dev|cloudflareaccess/i);
-  expect(existsSync('dist-demo/_worker.js')).toBe(false);
+  expect(demo).not.toMatch(/anthropic|\/\/meishi\.|cloudflareaccess/i);
 });
 
 test('デモの電話番号は、どこにもかからない番号だけ', () => {

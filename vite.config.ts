@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { COMMON_HEADERS, PAGE_HEADERS } from './src/worker/http.ts';
 
 /** 公開デモのアドレス。リンクを貼ったときの見出しの画像に使う */
-const DEMO_URL = 'https://meishi-app-demo.pages.dev';
+const DEMO_URL = 'https://meishi-demo.business-card-management-app.workers.dev';
 
 /** 公開デモの組み立て。入口を差し替え、守りの設定（本番と同じもの）を書き出す */
 const demo: Plugin = {

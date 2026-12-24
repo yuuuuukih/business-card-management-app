@@ -3,6 +3,7 @@ import { INDUSTRIES, OCCUPATIONS, SENIORITIES, type Seniority } from '../../shar
 import { buildListing, roleOf, titleOf, departmentOf, type Row, type Section } from '../lib/listing';
 import { GROUPS, ORDERS, setPrefs, state, update, type Group } from '../store';
 import { PersonRow } from '../ui/cards';
+import { DemoMark } from '../ui/demo';
 import { Icon } from '../ui/icon';
 import { PeekHost } from '../ui/peek';
 import { tagNames, TagPicker } from '../ui/tags';
@@ -64,7 +65,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
   return (
     <>
       <main ref={main} onScroll={look} class={place.scrolled ? 'scd' : ''}>
-        <div class="h"><h1>名刺</h1></div>
+        <div class="h"><h1>名刺</h1>{__DEMO__ && <DemoMark />}</div>
         <div ref={mark} />
         <label class={`find srch ${place.stuck ? 'stuck gl' : ''} ${small ? 'min' : ''} ${place.hidden ? 'far' : ''}`} for="q">
           <Icon name="find" />

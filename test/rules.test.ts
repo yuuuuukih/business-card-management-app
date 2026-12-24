@@ -23,7 +23,7 @@ test('GitHubに置くファイルに、秘密情報らしいものがない', ()
 });
 
 test('画面のコードは、文字をHTMLとして解釈する方法を使わない', () => {
-  for (const { f, text } of code('src/web')) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc/.test(text), f);
+  for (const { f, text } of [...code('src/web'), ...code('src/demo')]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc/.test(text), f);
 });
 
 test('端末に書く場所と、リンクを作る場所は、1か所に限る', () => {
@@ -51,11 +51,21 @@ test('バージョンは1か所で決め、変更の記録の先頭と一致す�
   assert.deepEqual(numbers, [...new Set(numbers)].sort((a, b) => order(b) - order(a)), '新しい順で、重なりがない');
 });
 
+test('公開デモは、本番と別の場所に置き、本物のサーバーにもAIにもつながない', () => {
+  for (const { f, text } of code('src/demo')) assert.ok(!/anthropic|workers\.dev|XMLHttpRequest|WebSocket|sendBeacon|EventSource|RTCPeerConnection|worker\/(api|reader|index)/i.test(text), f);
+  // 本番の画面から、デモの裏側や見本を読み込まない
+  for (const { f, text } of code('src/web')) assert.ok(!/from '.*\/demo\/|import\('.*\/demo\//.test(text), f);
+  // アドレスは、組み立て、公開、READMEでそろえる
+  const name = /PROJECT = '([a-z-]+)'/.exec(readFileSync('scripts/release-demo.mjs', 'utf8'))![1]!, url = `https://${name}.pages.dev`;
+  assert.ok(readFileSync('vite.config.ts', 'utf8').includes(`'${url}'`));
+  assert.ok(readFileSync('README.md', 'utf8').includes(`(${url}/)`));
+});
+
 test('GitHubの自動処理は、読み取りの権限だけで動き、部品を版ではなく中身で固定する', () => {
   for (const f of files('.github/workflows')) {
     const text = readFileSync(f, 'utf8');
     assert.match(text, /^permissions:\n  contents: read$/m, f);
-    assert.ok(!/secrets\.|pull_request_target|wrangler deploy/.test(text), f);
+    assert.ok(!/secrets\.|pull_request_target|wrangler (pages )?deploy|release/.test(text), f);
     for (const [, ref] of text.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref!, /^[0-9a-f]{40}$/, f);
   }
 });

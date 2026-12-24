@@ -96,6 +96,7 @@ const MESSAGES: Record<string, string> = {
   offline: '通信できませんでした。電波の届く場所でもう一度お試しください',
   signed_out: 'ログインし直してください',
   conflict: 'ほかの操作で変わっていたため、読み直しました',
+  ...(__DEMO__ ? { demo: 'デモでは、文字の読み取りは利用できません' } : {}),
   tag_exists: '同じ名前のタグがあります',
   too_many_tags: 'タグは100個まで作れます。使わないタグを消してください',
   too_large: '画像が大きすぎます',

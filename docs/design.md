@@ -204,6 +204,10 @@ uploading → queued → reading → review → filed
 
 GitHubに上げるたびに、守りの抜き取り検査を除くすべてが自動で動く。公開は自動では行わず、本人のMacからだけ行う。Cloudflareの鍵をGitHubに置かないため。
 
+### 公開デモ
+
+`vite build --mode demo` で、`dist-demo/` に組み立てる。画面のコードは本番と同じで、違いは `__DEMO__` で囲んだ所だけ（案内、読み取りの手前のお知らせ、ログアウトを隠す）。本番では `__DEMO__` が `false` になり、組み立てのときに消える。APIの返事の形を変えたら、`src/demo/server.ts` も合わせて直す。
+
 ### バージョン
 
 - 番号は `package.json` だけで決め、画面を組み立てるときに埋め込む。設定に出るのは、その端末でいま動いている画面の番号になる。

@@ -81,7 +81,7 @@ function Main() {
           <RoundButton icon="cam" label="名刺を撮影" onClick={() => { if (!leave.ask?.()) update({ capture: true }); }} />
         </div>
       )}
-      {capture && <CapturePage onClose={() => update({ capture: false, pages: [], tab: openCards().length + state.uploads.length > 0 ? 'review' : state.tab })} />}
+      {capture && <CapturePage onClose={() => update({ capture: false, pages: [], tab: !__DEMO__ && openCards().length + state.uploads.length > 0 ? 'review' : state.tab })} />}
       <ToastView />
     </div>
   );

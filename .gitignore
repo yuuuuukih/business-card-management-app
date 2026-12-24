@@ -16,6 +16,7 @@
 # 依存と生成物
 node_modules/
 dist/
+dist-demo/
 .wrangler/
 
 # 試作の確認用に一時的に作るファイル

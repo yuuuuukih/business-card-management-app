@@ -4,6 +4,10 @@
 
 兼務、昇進、転職で同じ人の名刺が何枚になっても、1人の経歴としてまとめて見られます。
 
+### ▶ [デモを触ってみる](https://meishi-app-demo.pages.dev/)
+
+ログインなしで開けます。入っている名刺は、すべて架空のものです。カメラで名刺を切り抜くところまで試せますが、AIによる文字の読み取りは、デモでは利用できません。撮った写真や入力した内容は外へ送らず、開き直すと元に戻ります。
+
 | 一覧 | 長押し | 人のページ |
 |:---:|:---:|:---:|
 | <img src="docs/images/list.jpg" width="250" alt="名刺の一覧。もらった月ごとに、人が並んでいる"> | <img src="docs/images/hold.jpg" width="250" alt="一覧の行を長押しして、小さなウィンドウとメニューを開いたところ"> | <img src="docs/images/person.jpg" width="250" alt="1人のページ。名刺の画像と、この人の名刺3枚が並んでいる"> |
@@ -89,6 +93,10 @@ iPhone ── Cloudflare Access（ログイン）── Worker ─┬─ D1（�
 | [公開の手順](docs/setup.md) | 自分のCloudflareに置くまで |
 | [変更の記録](docs/changelog.md) | バージョンごとの変更 |
 
+### デモのしくみ
+
+デモは、画面のファイルと架空の名刺だけを、本番とは別の場所（Cloudflare Pages）に置いたものです。サーバー、データベース、APIキーは持っていません。画面のコードは本番と同じで、サーバーの代わりを、見る人のブラウザーの中の小さなプログラム（`src/demo/server.ts`）が務めます。
+
 ## 開発
 
 ```bash
@@ -108,6 +116,8 @@ npm run dev
 | `npm run test:mutation` | 守りを1つずつ外し、テストが気づくかを調べる |
 | `npm run typecheck` | 型の検査 |
 | `node scripts/readme-shots.mjs` | このページの画像を撮り直す |
+| `node scripts/demo-cards.mjs` | デモの架空の名刺を描き直す（内容は`src/demo/sample.ts`） |
+| `npm run release:demo` | デモを確かめて公開する。本番には影響しない |
 | `npm run release` | すべて確かめてから公開する |
 
 ```

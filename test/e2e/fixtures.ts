@@ -9,7 +9,7 @@ type Dev = Awaited<ReturnType<typeof startDev>>;
 export interface Desk { desk?: string; card?: string; seed?: number; name?: string }
 
 /** 机に名刺を置いた写真を描く道具と、偽のカメラ */
-const PHOTO = `${readFileSync('mockups/card-crop.js', 'utf8')}\n${readFileSync('mockups/sample-photo.js', 'utf8')}
+export const CAMERA = `${readFileSync('mockups/card-crop.js', 'utf8')}\n${readFileSync('mockups/sample-photo.js', 'utf8')}
 window.__photo = (o = {}) => SamplePhoto.make({ desk: 'wood', card: 'white', seed: 5, w: 1200, h: 1600, zoom: 0.8, ...o });
 // WebKitはnavigator.mediaDevicesを作り直すことがあり、直接付けた偽物は消える。型のほうに付ける
 MediaDevices.prototype.getUserMedia = async () => {
@@ -37,7 +37,7 @@ export const test = base.extend<{ dev: Dev; url: string; people: Partial<CardDat
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`エラー: ${m.text()}`); });
     page.on('dialog', (d) => { problems.push(`ダイアログ: ${d.message()}`); void d.dismiss(); });
     page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`外部への通信: ${r.url()}`); });
-    await page.addInitScript(PHOTO);
+    await page.addInitScript(CAMERA);
     await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP違反: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`)));
     await page.goto(url);
     await expect(page.getByRole('heading', { name: '名刺', exact: true })).toBeVisible();
@@ -46,6 +46,9 @@ export const test = base.extend<{ dev: Dev; url: string; people: Partial<CardDat
   },
 });
 export { expect };
+/** 手元のアプリを用意しない、素のテスト */
+export const plain = base;
+export type { Page };
 
 /** 画面を通さずに名刺を入れる（画面の操作を試す前の準備） */
 export async function seed(dev: Dev, count: number, days: (string | null)[] = []): Promise<string[]> {

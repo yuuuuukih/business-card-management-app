@@ -30,11 +30,11 @@ export function SettingsPage({ back }: { back: () => void }) {
         </ul>
         <h2 class="gh">画面がずれるとき</h2>
         <ul class="pnl"><li><button type="button" class="opt" onClick={() => setShape(true)}>画面の寸法を見る</button></li></ul>
-        <h2 class="gh">ログイン</h2>
-        <ul class="pnl"><li><button type="button" class="opt" onClick={() => setLeaving(true)}>ログアウト<span><Icon name="exit" /></span></button></li></ul>
+        {!__DEMO__ && <><h2 class="gh">ログイン</h2>
+        <ul class="pnl"><li><button type="button" class="opt" onClick={() => setLeaving(true)}>ログアウト<span><Icon name="exit" /></span></button></li></ul></>}
         <h2 class="gh">このアプリ</h2>
-        <ul class="pnl"><li class="opt">バージョン<span>{__VERSION__}</span></li></ul>
-        <p class="note">名刺の内容と画像は、この端末には保存していません。</p>
+        <ul class="pnl"><li class="opt">バージョン<span>{__VERSION__}{__DEMO__ && '（デモ）'}</span></li></ul>
+        <p class="note">{__DEMO__ ? 'デモです。人も名刺も、すべて架空です。開き直すと元に戻ります。' : '名刺の内容と画像は、この端末には保存していません。'}</p>
       </div>
       <div class="top"><RoundButton icon="back" label="戻る" onClick={back} /></div>
       <Sheet open={shape} onClose={() => setShape(false)} title="画面の寸法">

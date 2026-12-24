@@ -4,6 +4,7 @@ import { cropper, type Cut } from '../lib/cropper';
 import type { Gains } from '../lib/tone';
 import { today } from '../lib/listing';
 import { sendUpload, setPrefs, state, toast, type Upload } from '../store';
+import { DemoStop } from '../ui/demo';
 import { Icon } from '../ui/icon';
 import { RoundButton, Segments } from '../ui/parts';
 import { waitingCount } from './review';
@@ -107,7 +108,9 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     if (at === 'front' || !front) return setFront(shot);
     submit(front, shot);
   };
+  const [shown, setShown] = useState<string | null>(null);
   const submit = (a: Shot, b: Shot | null) => {
+    if (__DEMO__) return stopHere(a, b);
     const upload: Upload = { id: crypto.randomUUID(), receivedOn: state.prefs.mode === 'now' ? today() : null, images: [a.cut.full, a.cut.thumb, ...(b ? [b.cut.full, b.cut.thumb] : [])], toned: state.prefs.tone && Boolean(a.look || b?.look), preview: a.url, failed: false };
     a.photo.close();
     if (a.look) URL.revokeObjectURL(a.look);
@@ -117,6 +120,10 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     toast('読み取りを始めました。続けて撮れます');
     void nextPhoto();
   };
+
+  /** デモでは送らずに、切り抜いた名刺を見せて止まる */
+  const stopHere = (a: Shot, b: Shot | null) => { const url = URL.createObjectURL(new Blob([(state.prefs.tone && a.cut.look) || a.cut.full], { type: 'image/jpeg' })); drop(a); drop(b); setFront(null); setShown(url); };
+  const goOn = () => { if (shown) URL.revokeObjectURL(shown); setShown(null); void nextPhoto(); };
 
   /** 四隅が見つかればそのまま切り抜き、見つからなければ指で合わせてもらう */
   const take = async (photo: ImageBitmap, at: 'front' | 'back') => {
@@ -223,6 +230,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       </div>
       <input ref={picker} type="file" accept="image/*" multiple hidden aria-label="写真を選ぶ" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
     </div>
+    {__DEMO__ && <DemoStop url={shown} onMore={goOn} onClose={() => { photos.current = []; goOn(); onClose(); }} />}
     {editing && <Editor {...editing} gains={gainsFor(editing.side)} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
     </>
   );

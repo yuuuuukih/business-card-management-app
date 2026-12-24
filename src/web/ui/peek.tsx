@@ -37,7 +37,8 @@ function go(el: HTMLElement, to: Partial<Record<'transform' | 'opacity', string>
   if (calm()) return Promise.resolve();
   return el.animate([{ ...from, easing: time.easing }, { ...to }], { duration: time.duration, delay, fill: 'backwards' }).finished.catch(() => {});
 }
-const later = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
+/** 次の画面が描かれた後に行う。画面の更新が滞っていても、0.2秒後には必ず行う */
+const later = (fn: () => void) => { let done = false; const once = () => { if (!done) { done = true; fn(); } }; requestAnimationFrame(() => requestAnimationFrame(once)); setTimeout(once, 200); };
 
 /** 一覧に置く。行の長押しを見張り、小さなウィンドウを出す */
 export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {

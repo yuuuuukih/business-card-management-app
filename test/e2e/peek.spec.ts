@@ -296,7 +296,7 @@ test.describe('指での長押し', () => {
     await touch(page, 'touchend', mx, my);
     await expect(page.getByRole('dialog', { name: 'まとめる人を選ぶ' })).toBeVisible();
     await settled(page);
-    expect([await main.evaluate((e) => [e.scrollTop, getComputedStyle(e).overflowY]), await place()]).toEqual([[0, 'auto'], before]);
+    await expect.poll(async () => [await main.evaluate((e) => [e.scrollTop, getComputedStyle(e).overflowY]), await place()]).toEqual([[0, 'auto'], before]);
   });
   test('開いているあいだ、一覧のスクロールの作りを変えない', async ({ page }) => {
     // 変えると、iPhoneは指が離れたとみなし、滑らせて選べなくなるおそれがある

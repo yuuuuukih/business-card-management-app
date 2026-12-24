@@ -40,3 +40,14 @@
 .rest .layer[data-at=top]{transform:none;box-shadow:none;border-radius:0}.rest .layer[data-at=under],.layer[data-at=deep]{visibility:hidden}
 /* 消えるとき */
 .is-leaving{pointer-events:none}.menu.is-leaving{animation:mo .21s cubic-bezier(.4,0,.9,.6) forwards}@keyframes mo{to{transform:scale(.6);opacity:0}}.sheet.is-leaving{animation:so .23s cubic-bezier(.4,0,.9,.6) forwards}@keyframes so{to{transform:translateY(106%)}}.dim.is-leaving{animation:fo .22s forwards}@keyframes fo{to{opacity:0}}.toast.is-leaving{animation:mo .21s ease-in forwards}
+
+/* 行の長押しで開く、小さなウィンドウとメニュー（ui/peek.tsx） */
+.row{position:relative}.feel,.feel>input{position:absolute;inset:0}.feel>input{width:100%;height:100%;margin:0;opacity:0;-webkit-appearance:none;appearance:none}main[data-still]{overflow:hidden}
+.lift{position:absolute;z-index:7;background:var(--pn);border-radius:20px;overflow:hidden;pointer-events:none;will-change:transform}
+.peek{position:absolute;inset:0;z-index:8;touch-action:none}.peek .lift{z-index:auto}
+.peek-bg{position:absolute;inset:0;background:light-dark(#16152a36,#0000007a);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:fd .16s ease-out;transition:opacity .26s}.leaving .peek-bg{opacity:0}
+.peek-win{position:absolute;background:var(--bg);transform-origin:0 0;will-change:transform,clip-path}.peek-page{position:absolute;left:0;top:0;transform-origin:0 0}
+.peek-page>.ps{overflow:hidden;transform:translateY(-44px)}.growing .peek-page>.ps{transform:none;transition:transform .34s cubic-bezier(.32,.72,0,1)}
+.peek-page .strip{max-height:0;overflow:hidden;opacity:0}.growing .peek-page .strip{max-height:260px;opacity:1;transition:max-height .34s cubic-bezier(.32,.72,0,1),opacity .2s}
+.peek-menu.menu{right:auto;min-width:0;animation:none;overflow-y:auto;scrollbar-width:none;z-index:auto}.peek-menu.menu button{min-height:48px;font-size:17px;line-height:1.3}.peek-menu.menu button:hover{background:none}.peek-menu.menu .hot,.peek-menu.menu .hot:hover{background:var(--fill)}
+@media(prefers-reduced-transparency:reduce){.peek-bg{-webkit-backdrop-filter:none;backdrop-filter:none;background:light-dark(#0006,#000a)}}

@@ -2,11 +2,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { TRASH_DAYS } from '../../shared/constants';
 import { api, type TrashItem } from '../lib/api';
 import { shapes } from '../lib/fit';
+import { canTick } from '../lib/tick';
 import { forgetImages } from '../lib/images';
 import { LOOKS, TINTS } from '../lib/theme';
-import { attempt, loadAll, setLook, state, toast, update } from '../store';
+import { attempt, loadAll, setLook, setPrefs, state, toast, update } from '../store';
 import { Icon } from '../ui/icon';
-import { Confirm, copy, RoundButton, Segments, Sheet, Slider } from '../ui/parts';
+import { Confirm, copy, RoundButton, Segments, Sheet, Slider, Toggle } from '../ui/parts';
 
 export function SettingsPage({ back }: { back: () => void }) {
   const { look } = state, [leaving, setLeaving] = useState(false), [shape, setShape] = useState(false);
@@ -24,6 +25,7 @@ export function SettingsPage({ back }: { back: () => void }) {
           </div>
           <div class="ap"><h3>ガラスの透明度</h3><Slider value={look.glass} onInput={(glass) => setLook({ glass })} label="ガラスの透明度" ends={['くもり', '透明']} /><div class="pv"><i /><i /><p class="gl">ガラスの見え方</p></div></div>
         </section>
+        {canTick && <><h2 class="gh">操作</h2><div class="pnl"><Toggle on={state.prefs.tick} onChange={(v) => setPrefs({ tick: v })}>長押しで振動する</Toggle></div></>}
         <h2 class="gh">データ</h2>
         <ul class="pnl">
           <li><button type="button" class="opt" onClick={() => update({ pages: [...state.pages, { kind: 'trash' }] })}>ゴミ箱<span>{TRASH_DAYS}日間は戻せます</span></button></li>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { state, toast, undoing, update } from '../store';
 import { Icon, type IconName } from './icon';
 
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const RoundButton = ({ icon, label, onClick, id }: { icon: IconName; label: string; onClick: () => void; id?: string }) => (
   <button type="button" class="o gl" id={id} aria-label={label} onClick={onClick}>
@@ -85,7 +85,7 @@ function useLast<T>(value: T | null): T | null {
 }
 
 /** メニューやシートを、重なるページや下部のタブよりも手前に描く */
-function Front({ children }: { children: ComponentChildren }) {
+export function Front({ children }: { children: ComponentChildren }) {
   const box = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const el = document.createElement('div');
@@ -145,7 +145,7 @@ export function Sheet({ open, onClose, title, children, tall = false }: { open: 
   );
 }
 
-function useEscape(active: boolean, fn: () => void) {
+export function useEscape(active: boolean, fn: () => void) {
   useEffect(() => {
     if (!active) return;
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); fn(); } };
@@ -204,6 +204,9 @@ export function Fold({ open, onToggle, look, title, note, count, children }: { o
 /** 書きかけの内容があるページが、戻る前に確かめるための差し込み口。true を返すと、その場に留まる */
 export const leave: { ask: (() => boolean) | null } = { ask: null };
 
+/** 行の長押しで、小さなウィンドウが開いているか。そのあいだは、スワイプでページを動かさない */
+export const holding = { on: false };
+
 /** 重なるページ。上の層は右から入り、右へのスワイプか「戻る」で出ていく */
 export function useStack(depth: number, onBack: () => void) {
   const box = useRef<HTMLDivElement>(null), seen = useRef(depth), timer = useRef(0), busy = useRef(false);
@@ -217,7 +220,10 @@ export function useStack(depth: number, onBack: () => void) {
     busy.current = false; // 戻る途中でページが変わったら、その「戻る」は終わったことにする
     el.classList.toggle('deep', depth > 0);
     if (!depth) { clearTimeout(timer.current); el.classList.remove('sliding', 'rest'); return; }
-    if (!grew) { set(0, false); rest(); return; }
+    // 小さなウィンドウが広がってページになったときは、もう全面に見えている。滑り込ませない
+    const instant = state.instant;
+    state.instant = false;
+    if (!grew || instant) { set(0, false); rest(); return; }
     el.classList.remove('rest');
     set(1, false);
     void el.offsetWidth;
@@ -248,32 +254,38 @@ export function useStack(depth: number, onBack: () => void) {
     if (e.type === 'pointerup' && (p > 0.36 || (speed > 0.45 && p > 0.04))) back();
     else { set(0, true); after(rest); }
   };
-  const gestures = {
-    onPointerDown: (e: PointerEvent) => {
-      const t = e.target as Element;
-      if (busy.current || !e.isPrimary || e.button > 0 || t.closest('.pick,.sl,.ed,.gd,input,select') || t === document.activeElement) return;
-      swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, log: [] };
-    },
-    onPointerMove: (e: PointerEvent) => {
-      const g = swipe.current;
-      if (!g || g.id !== e.pointerId) return;
-      const dx = e.clientX - g.x, dy = Math.abs(e.clientY - g.y);
-      if (!g.on) {
-        if (dx < -12 || (dy > 12 && dy > Math.abs(dx))) { swipe.current = null; return; }
-        if (dx < 12 || dx < dy * 1.2) return;
-        g.on = true;
-        g.x = e.clientX;
-        (e.currentTarget as Element).setPointerCapture(g.id);
-        clearTimeout(timer.current);
-        box.current!.classList.remove('rest');
-      }
-      g.log.push([e.clientX, e.timeStamp]);
-      if (g.log.length > 6) g.log.shift();
-      set(Math.max(0, (e.clientX - g.x) / box.current!.offsetWidth), false);
-    },
-    onPointerUp: end,
-    onPointerCancel: end,
-    onClickCapture: (e: MouseEvent) => { if (eat.current) { e.stopPropagation(); e.preventDefault(); } },
+  const down = (e: PointerEvent) => {
+    const t = e.target as Element;
+    if (busy.current || !e.isPrimary || e.button > 0 || t.closest('.pick,.sl,.ed,.gd,input,select') || t === document.activeElement) return;
+    swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, log: [] };
   };
+  const move = (e: PointerEvent) => {
+    const g = swipe.current;
+    if (!g || g.id !== e.pointerId) return;
+    if (holding.on) { swipe.current = null; return; }
+    const dx = e.clientX - g.x, dy = Math.abs(e.clientY - g.y);
+    if (!g.on) {
+      if (dx < -12 || (dy > 12 && dy > Math.abs(dx))) { swipe.current = null; return; }
+      if (dx < 12 || dx < dy * 1.2) return;
+      g.on = true;
+      g.x = e.clientX;
+      (e.currentTarget as Element).setPointerCapture(g.id);
+      clearTimeout(timer.current);
+      box.current!.classList.remove('rest');
+    }
+    g.log.push([e.clientX, e.timeStamp]);
+    if (g.log.length > 6) g.log.shift();
+    set(Math.max(0, (e.clientX - g.x) / box.current!.offsetWidth), false);
+  };
+  // passive で受け取る。そうでないと、iPhoneがスクロールを始める前に返事を待つ
+  useEffect(() => {
+    const el = box.current!, quiet = { passive: true };
+    el.addEventListener('pointerdown', down, quiet);
+    el.addEventListener('pointermove', move, quiet);
+    el.addEventListener('pointerup', end, quiet);
+    el.addEventListener('pointercancel', end, quiet);
+    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
+  }, []);
+  const gestures = { onClickCapture: (e: MouseEvent) => { if (eat.current) { e.stopPropagation(); e.preventDefault(); } } };
   return { box, back, gestures };
 }

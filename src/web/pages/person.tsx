@@ -2,17 +2,17 @@ import type { ComponentChildren, CSSProperties } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { INDUSTRIES, LIMITS, OCCUPATIONS, SENIORITIES } from '../../shared/constants';
 import type { Card, Person } from '../../shared/model';
-import { compareReading, fold, shortCompany } from '../../shared/text';
+import { shortCompany } from '../../shared/text';
 import { guessesOf } from '../../shared/check';
-import { joinPeople, markSeen, removeCard, removePerson } from '../actions';
-import { api } from '../lib/api';
+import { markSeen } from '../actions';
 import { mailLink, mapLink, telLink, webLink } from '../lib/links';
-import { companyOf, currentCards, dayText, hitOf, nameOf, roleOf, titleOf, wordsOf } from '../lib/listing';
+import { companyOf, dayText, roleOf, titleOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
-import { attempt, cardsOf, editCard, editPerson, put, state, toast, update } from '../store';
-import { CardFace, hueOf, PersonRow, ToneButton } from '../ui/cards';
+import { attempt, cardsOf, editCard, editPerson, state, update } from '../store';
+import { CardFace, hueOf, ToneButton } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
-import { Chips, Confirm, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
+import { Chips, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
+import { PersonActions } from '../ui/person-menu';
 
 const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] as const);
 
@@ -55,27 +55,14 @@ function ReceivedOn({ card }: { card: Card }) {
   return <div class="pnl"><label class="f" for="received"><span>日付</span><input id="received" type="date" max="2100-12-31" value={day} onChange={(e) => void change(e.currentTarget.value)} /></label></div>;
 }
 
-/** まとめる相手を探す。氏名かよみが同じ人を先に出す */
-function Choose({ person, onPick }: { person: Person; onPick: (p: Person) => void }) {
-  const [query, setQuery] = useState(''), words = wordsOf(query);
-  const near = (p: Person) => Number(fold(p.name) === fold(person.name) || (p.kana !== '' && fold(p.kana) === fold(person.kana)));
-  const list = [...state.people.values()].filter((p) => p.id !== person.id && hitOf(p, cardsOf(p.id), words) !== null).sort((a, b) => near(b) - near(a) || compareReading(fold(a.kana || a.name), fold(b.kana || b.name)));
-  return (
-    <>
-      <label class="find" for="choose"><Icon name="find" /><input id="choose" type="search" autocomplete="off" autocorrect="off" spellcheck={false} placeholder="名前、会社など" aria-label="まとめる人を探す" value={query} onInput={(e) => setQuery(e.currentTarget.value)} /></label>
-      <ul class="pnl choose">{list.slice(0, 40).map((p) => <PersonRow key={p.id} person={p} card={currentCards(p.id)[0] ?? null} hit="" onOpen={() => onPick(p)} />)}</ul>
-      {!list.length && <p class="body">見つかりません</p>}
-    </>
-  );
-}
-
-export function PersonPage({ id, cardId, back }: { id: string; cardId: string; back: () => void }) {
+/** peek は、一覧の長押しで出す小さなウィンドウの中。見せるだけで、見たことにもしない */
+export function PersonPage({ id, cardId, back, peek = false }: { id: string; cardId: string; back: () => void; peek?: boolean }) {
   const person = state.people.get(id), cards = cardsOf(id);
   const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
-  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [joining, setJoining] = useState(false), [other, setOther] = useState<Person | null>(null), [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [scrolled, setScrolled] = useState(false);
   // 自動で登録した名刺は、ここで開いたら見たことにする。開いているあいだは知らせを残す
   const [fresh] = useState(() => cards.filter((c) => c.unseen).map((c) => c.id));
-  useEffect(() => { if (fresh.length) void markSeen(fresh); }, []);
+  useEffect(() => { if (fresh.length && !peek) void markSeen(fresh); }, []);
   // 上に別のページが重なっているときは、そのページを閉じない。戻るときに main.tsx が飛ばす
   useEffect(() => { const here = state.pages.at(-1); if (!person && here?.kind === 'person' && here.id === id) back(); }, [!person]);
   if (!person) return null;
@@ -85,10 +72,6 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
   const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
   const patchCard = (c: Card, patch: Parameters<typeof editCard>[1]) => attempt(() => editCard(c.id, patch));
   const patchPerson = (patch: Parameters<typeof editPerson>[1]) => attempt(() => editPerson(id, patch));
-  const split = async (c: Card) => {
-    const r = await attempt(() => api.split(c, crypto.randomUUID(), { name: c.data.ja.name || c.data.en.name || person.name, kana: c.data.kana, romaji: c.data.en.name, industry: c.data.industry, occupation: c.data.occupation }));
-    if (r) { put(r); setChosen(''); toast(`${r.person.name}さんとして分けました`); }
-  };
 
   let body: ComponentChildren = null;
   if (card) {
@@ -108,7 +91,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /></div>
         </div>
         {cards.length > 1 && (
-          <>
+          <div class="strip">
             <Heading>この人の名刺 {cards.length}枚</Heading>
             <div class="pick">
               {cards.map((c) => (
@@ -119,7 +102,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
         <div class="who"><h1>{title}</h1><p>{under}</p></div>
         <div class="act">{quick('tel', '電話', tels)}{quick('mail', 'メール', mails)}{quick('map', '地図', maps)}</div>
@@ -170,24 +153,8 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
         {body ?? <><div class="h sub-h"><h1>{person.name}</h1></div><Memo key={`${id}${state.joins}`} person={person} /></>}
       </div>
-      <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>
-      <Menu open={menu} onClose={() => setMenu(false)} items={[
-        ...(card ? [
-          { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => fix(card) },
-          // 改姓などで、名刺と人の氏名が違うとき
-          ...(nameOf(card) && fold(nameOf(card)) !== fold(person.name) && fold(nameOf(card)) !== fold(person.romaji) ? [{ text: `氏名を「${nameOf(card)}」にする`, icon: 'pen' as const, onSelect: () => void patchPerson({ name: nameOf(card), ...(card.data.kana && { kana: card.data.kana }), ...(card.data.en.name && { romaji: card.data.en.name }) }) }] : []),
-          { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, () => ({ isCurrent: !card.isCurrent })) },
-        ] : []),
-        ...(card && cards.length > 1 ? [
-          { text: 'この名刺を別の人に分ける', icon: 'cut' as const, onSelect: () => void split(card) },
-          { text: 'この名刺だけ消す', icon: 'bin' as const, danger: true, onSelect: () => { setChosen(''); void removeCard(card); } },
-        ] : []),
-        ...(state.people.size > 1 ? [{ text: 'ほかの人とまとめる', icon: 'card' as const, onSelect: () => setJoining(true) }] : []),
-        { text: 'この人をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: () => setAsk(true) },
-      ]} />
-      <Sheet open={joining} onClose={() => setJoining(false)} title="まとめる人を選ぶ" tall><Choose person={person} onPick={(p) => { setJoining(false); setOther(p); }} /></Sheet>
-      <Confirm plain open={other !== null} onClose={() => setOther(null)} title="同じ人としてまとめますか？" text={other ? `${other.name}さん${currentCards(other.id).slice(0, 1).map((c) => `（${shortCompany(companyOf(c)) || '会社の記載なし'}）`).join('')}の名刺${cardsOf(other.id).length}枚とメモを、${person.name}さんに移します。後で分けるときは、名刺を1枚ずつ分けます。` : ''} action="まとめる" onYes={() => { const p = other!; void joinPeople(person, p); }} />
-      <Confirm open={ask} onClose={() => setAsk(false)} title="ゴミ箱へ移しますか？" text={`${person.name}さんと、名刺${cards.length}枚を移します。30日のあいだは元に戻せます。`} action="ゴミ箱へ移す" onYes={async () => { if (await removePerson(person)) back(); }} />
+      {!peek && <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>}
+      {!peek && <PersonActions person={person} card={card ?? null} onMoved={() => setChosen('')} onGone={back}>{(items) => <Menu open={menu} onClose={() => setMenu(false)} items={items} />}</PersonActions>}
     </>
   );
 }

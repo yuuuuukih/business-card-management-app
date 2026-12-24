@@ -5,7 +5,7 @@
 const SIDEWAYS = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
 const root = document.documentElement;
 /** キーボードが出る欄にいるか */
-const typing = (): boolean => document.activeElement?.matches('input:not([type=range],[type=date],[type=file]),textarea') ?? false;
+const typing = (): boolean => document.activeElement?.matches('input:not([type=range],[type=date],[type=file],[type=checkbox]),textarea') ?? false;
 const inset = (name: string): number => Math.round(parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0);
 const isHome = (): boolean => (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode:standalone)').matches;
 

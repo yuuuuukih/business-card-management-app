@@ -45,6 +45,7 @@ test('バージョンは1か所で決め、変更の記録の先頭と一致す�
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')), lock = JSON.parse(readFileSync('package-lock.json', 'utf8')), log = readFileSync('docs/changelog.md', 'utf8');
   assert.match(version, /^\d+\.\d+\.\d+$/);
   assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
+  assert.ok(readFileSync('README.md', 'utf8').includes(`**${version}**`), 'README.md の最新バージョンも直す');
   const numbers = [...log.matchAll(/^## (\d+\.\d+\.\d+)（\d{4}-\d{2}-\d{2}）$/gm)].map((m) => m[1]!), order = (v: string) => v.split('.').reduce((n, p) => n * 1000 + Number(p), 0);
   assert.equal(numbers[0], version, 'docs/changelog.md に、この番号の変更を書く');
   assert.deepEqual(numbers, [...new Set(numbers)].sort((a, b) => order(b) - order(a)), '新しい順で、重なりがない');

@@ -4,6 +4,7 @@ import { buildListing, roleOf, titleOf, departmentOf, type Row, type Section } f
 import { GROUPS, ORDERS, setPrefs, state, update, type Group } from '../store';
 import { PersonRow } from '../ui/cards';
 import { Icon } from '../ui/icon';
+import { PeekHost } from '../ui/peek';
 import { Chips, Fold, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 
 const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] as const);
@@ -46,7 +47,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
   const setGroup = (g: Group) => change(() => setPrefs({ group: g }));
   const setOrder = (o: (typeof ORDERS)[number][0]) => change(() => setPrefs({ order: { ...prefs.order, [group]: o } }));
 
-  const list = (rows: Row[], text?: (r: Row) => string) => <ul class="lst">{rows.map((r) => <PersonRow key={`${r.person.id}${r.card?.id}`} {...r} {...(text ? { text: text(r) } : {})} onOpen={() => open(r)} />)}</ul>;
+  const list = (rows: Row[], text?: (r: Row) => string) => <ul class="lst">{rows.map((r) => <PersonRow key={`${r.person.id}${r.card?.id}`} {...r} hold {...(text ? { text: text(r) } : {})} onOpen={() => open(r)} />)}</ul>;
   const names = (rows: Row[]) => rows.slice(0, 3).map((r) => r.person.name.split(/[ 　]/)[0]).join('、') + (rows.length > 3 ? ' ほか' : '');
   const role = (r: Row) => (r.card && roleOf(r.card)) || '役職の記載なし', below = (r: Row) => (r.card && [...departmentOf(r.card).slice(1), titleOf(r.card)].filter(Boolean).join(' ')) || '役職の記載なし';
   const section = (s: Section) => (
@@ -83,6 +84,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
           ) : group === 'none' ? <div class="acc flat op">{list(sections[0]!.rows)}</div> : sections.map(section)}
         </div>
       </main>
+      <PeekHost list={main} />
       <div class="top">
         <div class={`r ${place.hidden ? 'vb' : ''}`}>
           <RoundButton id="vb" icon="sort" label="まとめ方、並び順、タグを変える" onClick={() => setSheet('view')} />

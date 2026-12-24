@@ -7,6 +7,7 @@ import { applyAppearance } from './lib/theme';
 import { fileClear } from './actions';
 import { CapturePage } from './pages/capture';
 import { EditPage } from './pages/edit';
+import { FeelPage } from './pages/feel';
 import { PeoplePage } from './pages/people';
 import { PersonPage } from './pages/person';
 import { ReviewPage, waitingCount } from './pages/review';
@@ -57,6 +58,7 @@ function Main() {
   const waiting = waitingCount(), page = (p: Page) => {
     if (p.kind === 'person') return <PersonPage id={p.id} cardId={p.cardId} back={back} />;
     if (p.kind === 'edit') return <EditPage cardId={p.cardId} back={back} />;
+    if (p.kind === 'feel') return <FeelPage back={back} />;
     return p.kind === 'settings' ? <SettingsPage back={back} /> : <TrashPage back={back} />;
   };
   const place = (i: number) => (i === pages.length ? 'top' : i === pages.length - 1 ? 'under' : 'deep');

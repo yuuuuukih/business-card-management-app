@@ -61,10 +61,10 @@ export function watchTicks(box: HTMLElement, onStuck: () => void): () => void {
     place();
     input.setAttribute('switch', '');
   };
-  const move = (e: TouchEvent) => { if ('still' in box.dataset) from = null; const t = e.touches[0]; if (live && t) { live.x = t.clientX; place(); } };
+  const move = (e: TouchEvent) => { if ('held' in box.dataset) from = null; const t = e.touches[0]; if (live && t) { live.x = t.clientX; place(); } };
   const end = (e: TouchEvent) => {
     const t = e.changedTouches[0];
-    if (from && t && e.type === 'touchend' && !('still' in box.dataset)) {
+    if (from && t && e.type === 'touchend' && !('held' in box.dataset)) {
       // 縦に大きく動かしたのに一覧が動いていなければ、振動の仕掛けがスクロールを止めている
       const dy = t.clientY - from.y, room = dy > 0 ? box.scrollTop > 0 : box.scrollTop < box.scrollHeight - box.clientHeight - 1;
       if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(t.clientX - from.x) && room) {

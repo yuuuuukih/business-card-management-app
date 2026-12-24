@@ -43,11 +43,14 @@
 
 /* 行の長押しで開く、小さなウィンドウとメニュー（ui/peek.tsx） */
 .row{position:relative;isolation:isolate}.feel,.feel>input{position:absolute;inset:0}.feel{z-index:1}.feel>input{-webkit-user-select:none;user-select:none;width:100%;height:100%;margin:0;opacity:0;-webkit-appearance:none;appearance:none}main[data-still]{overflow:hidden}
-.lift{position:absolute;z-index:7;background:var(--pn);border-radius:20px;overflow:hidden;pointer-events:none;will-change:transform}
-.peek{position:absolute;inset:0;z-index:8;touch-action:none}.peek .lift{z-index:auto}
-.peek-bg{position:absolute;inset:0;background:light-dark(#16152a36,#0000007a);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:fd .16s ease-out;transition:opacity .26s}.leaving .peek-bg{opacity:0}.peek.leaving{pointer-events:none}
-.peek-win{position:absolute;background:var(--bg);transform-origin:0 0;will-change:transform,clip-path}.peek-page{position:absolute;left:0;top:0;transform-origin:0 0}
-.peek-page>.ps{overflow:hidden;transform:translateY(-44px)}.growing .peek-page>.ps{transform:none;transition:transform .34s cubic-bezier(.32,.72,0,1)}
-.peek-page .strip{max-height:0;overflow:hidden;opacity:0}.growing .peek-page .strip{max-height:260px;opacity:1;transition:max-height .34s cubic-bezier(.32,.72,0,1),opacity .2s}
-.peek-menu.menu{right:auto;min-width:0;animation:none;overflow-y:auto;scrollbar-width:none;z-index:auto}.peek-menu.menu button{min-height:48px;font-size:17px;line-height:1.3}.peek-menu .text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.peek-menu.menu button:hover{background:none}.peek-menu.menu .hot,.peek-menu.menu .hot:hover{background:var(--fill)}
+/* 押しているあいだは、行の写しだけが見える。動かすものは先に別の層にしておき、動きの途中で描き直させない */
+.peek{position:absolute;inset:0;z-index:8;pointer-events:none}.peek.open{pointer-events:auto;touch-action:none}.peek.leaving{pointer-events:none}
+.peek-bg{position:absolute;inset:0;opacity:0;background:light-dark(#16152a36,#0000007a);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);will-change:opacity}
+.peek-win{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none}.open:not(.leaving) .peek-body{pointer-events:auto}.peek-shadow{position:absolute;inset:0 0 auto;border-radius:22px;opacity:0;box-shadow:0 10px 34px #0003;will-change:opacity}
+.peek-clip,.peek-body{position:absolute;inset:0;overflow:hidden;border-radius:28px;will-change:transform}.peek-body{background:var(--pn)}
+.peek-page{position:absolute;inset:0;opacity:.001;background:var(--bg);will-change:opacity}.peek-page>div{transform-origin:0 0}.peek-page .gl{-webkit-backdrop-filter:none;backdrop-filter:none}
+.peek-copy{position:absolute;left:0;top:0;transform-origin:0 0;background:var(--pn);will-change:opacity;pointer-events:none}
+.peek-page .ps{overflow:hidden;transform:translateY(-44px)}.growing .peek-page .ps{transform:none;transition:transform .34s cubic-bezier(.32,.72,0,1)}
+.peek-page .strip{max-height:0;overflow:hidden;opacity:0}.growing .peek-page .strip{max-height:none;overflow:visible;opacity:1}
+.peek-menu.menu{right:auto;min-width:0;opacity:0;transform:scale(.24);animation:none;overflow-y:auto;scrollbar-width:none;z-index:auto;will-change:transform,opacity;background:light-dark(rgb(250 249 251/.93),rgb(46 40 45/.94));box-shadow:0 0 0 .5px var(--hair),0 14px 44px #0000002e}.peek-menu.menu button{min-height:48px;font-size:17px;line-height:1.3}.peek-menu .text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.peek-menu.menu button:hover{background:none}.peek-menu.menu .hot,.peek-menu.menu .hot:hover{background:var(--fill)}
 @media(prefers-reduced-transparency:reduce){.peek-bg{-webkit-backdrop-filter:none;backdrop-filter:none;background:light-dark(#0006,#000a)}}

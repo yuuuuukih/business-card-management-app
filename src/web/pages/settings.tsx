@@ -25,7 +25,7 @@ export function SettingsPage({ back }: { back: () => void }) {
           </div>
           <div class="ap"><h3>ガラスの透明度</h3><Slider value={look.glass} onInput={(glass) => setLook({ glass })} label="ガラスの透明度" ends={['くもり', '透明']} /><div class="pv"><i /><i /><p class="gl">ガラスの見え方</p></div></div>
         </section>
-        {canTick && <><h2 class="gh">操作</h2><div class="pnl"><Toggle on={state.prefs.tick} onChange={(v) => setPrefs({ tick: v })}>長押しで振動する</Toggle></div></>}
+        {canTick && <><h2 class="gh">操作</h2><div class="pnl"><Toggle on={state.prefs.tick} onChange={(v) => setPrefs({ tick: v })}>長押しで振動する</Toggle><button type="button" class="opt" onClick={() => update({ pages: [...state.pages, { kind: 'feel' }] })}>振動を試す<span><Icon name="next" /></span></button></div></>}
         <h2 class="gh">データ</h2>
         <ul class="pnl">
           <li><button type="button" class="opt" onClick={() => update({ pages: [...state.pages, { kind: 'trash' }] })}>ゴミ箱<span>{TRASH_DAYS}日間は戻せます</span></button></li>

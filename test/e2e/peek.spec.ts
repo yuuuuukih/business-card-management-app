@@ -12,8 +12,10 @@ async function press(page: Page, i: number, ms: number): Promise<{ x: number; y:
   await page.waitForTimeout(ms);
   return at;
 }
-const hold = async (page: Page, i = 0) => { const at = await press(page, i, 620); await page.mouse.up(); await expect(page.locator('.peek')).toBeVisible(); await settled(page); return at; };
-const closed = async (page: Page) => { await expect(page.locator('.peek, .lift')).toHaveCount(0); expect(await rows(page).evaluateAll((l) => l.filter((e) => getComputedStyle(e).opacity !== '1').length)).toBe(0); expect(await page.locator('main[data-still]').count()).toBe(0); };
+const hold = async (page: Page, i = 0) => { const at = await press(page, i, 620); await page.mouse.up(); await expect(page.locator('.peek.open')).toBeVisible(); await settled(page); return at; };
+/** 開閉の動きのうち、iPhoneが1コマごとに描き直すことになるもの */
+const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => ((a.effect as KeyframeEffect).target as Element)?.closest('.peek')).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => [...Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'opacity'].includes(n)), ...(/linear\(|steps/.test(k.easing) ? [k.easing] : [])])));
+const closed = async (page: Page) => { await expect(page.locator('.peek')).toHaveCount(0); expect(await rows(page).evaluateAll((l) => l.filter((e) => getComputedStyle(e).opacity !== '1').length)).toBe(0); expect(await page.locator('main[data-still]').count()).toBe(0); };
 
 test.describe('長押し', () => {
   test.beforeEach(async ({ page, dev }) => {
@@ -26,10 +28,12 @@ test.describe('長押し', () => {
 
   test('押すとふくらみ、0.5秒で開く。離しても残り、外を押すと閉じる。その後も行を開ける', async ({ page }) => {
     await press(page, 1, 330);
-    await expect(page.locator('.lift')).toHaveCount(1);
-    expect(await page.locator('.lift').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)).toBeGreaterThan(1.004);
-    await expect(page.locator('.peek')).toHaveCount(0);
-    await expect(page.locator('.peek')).toBeVisible();
+    const swell = page.locator('.peek:not(.open) .peek-win');
+    await expect(swell).toHaveCount(1);
+    expect(await swell.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)).toBeGreaterThan(1.004);
+    // 見えているのは、行の写しだけ
+    expect(await page.locator('.peek').evaluate((e) => ['.peek-bg', '.peek-page', '.peek-menu'].map((s) => Number(getComputedStyle(e.querySelector(s)!).opacity) < 0.01))).toEqual([true, true, true]);
+    await expect(page.locator('.peek.open')).toBeVisible();
     await page.mouse.up();
     await settled(page);
     const name = await rows(page).nth(1).locator('b').innerText();
@@ -68,7 +72,7 @@ test.describe('長押し', () => {
     await press(page, 0, 300);
     await rows(page).first().evaluate((e) => e.closest('li')!.remove());
     await page.waitForTimeout(700);
-    await expect(page.locator('.lift, .peek')).toHaveCount(0);
+    await expect(page.locator('.peek')).toHaveCount(0);
     await page.mouse.up();
     await page.reload();
     await expect(rows(page).first()).toBeVisible();
@@ -76,14 +80,13 @@ test.describe('長押し', () => {
     await press(page, 0, 300);
     await page.getByRole('button', { name: '設定' }).evaluate((e: HTMLElement) => e.click());
     await page.waitForTimeout(700);
-    await expect(page.locator('.lift, .peek')).toHaveCount(0);
+    await expect(page.locator('.peek')).toHaveCount(0);
     await page.mouse.up();
   });
   test('早く離せば、ふつうに人のページが開く', async ({ page }) => {
     await press(page, 0, 260);
     await page.mouse.up();
     await expect(page.locator('.stack > .layer')).toHaveCount(2);
-    await expect(page.locator('.lift')).toHaveCount(0);
     await page.waitForTimeout(500);
     await expect(page.locator('.peek')).toHaveCount(0);
   });
@@ -111,7 +114,7 @@ test.describe('長押し', () => {
     await expect(page.locator('.peek-menu .hot')).toHaveCount(0);
     await page.mouse.up();
     await page.waitForTimeout(400);
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
     await page.mouse.click(6, 400);
     await closed(page);
     await press(page, 0, 900);
@@ -174,7 +177,7 @@ test.describe('長押し', () => {
   });
   test('右クリックでも開き、Escで閉じる。動きを減らす設定でも、閉じたすぐ下の行を開かない', async ({ page }) => {
     await rows(page).nth(1).click({ button: 'right' });
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
     await settled(page);
     await page.keyboard.press('Escape');
     await closed(page);
@@ -226,12 +229,16 @@ test('名刺が2枚ある人の選択肢が、いちばん小さい画面にも�
   await settled(page);
   await hold(page, 0);
   await expect(page.locator('.peek-menu [role=menuitem]')).toHaveCount(6);
-  const menu = (await page.locator('.peek-menu').boundingBox())!, win = await page.locator('.peek-win').evaluate((e) => { const b = e.getBoundingClientRect(), m = getComputedStyle(e).clipPath.match(/inset\((\S+)px (\S+?)(?:px)? (\S+)px/)!; return { top: b.top, bottom: b.bottom - Number(m[3]) }; });
+  const menu = (await page.locator('.peek-menu').boundingBox())!, win = await page.locator('.peek').evaluate((e) => ({ top: e.querySelector('.peek-body')!.getBoundingClientRect().top, bottom: e.querySelector('.peek-clip')!.getBoundingClientRect().bottom }));
   expect(menu.y + menu.height).toBeLessThanOrEqual(568);
   expect(win.top).toBeGreaterThanOrEqual(0);
   expect(win.bottom).toBeLessThanOrEqual(menu.y);
   expect(win.bottom - win.top).toBeGreaterThan(140);
   await audit(page, '.peek-menu');
+  await page.mouse.click(120, 100);
+  for (let i = 0; i < 4; i++) { expect(await moving(page)).toEqual([]); await page.waitForTimeout(50); }
+  await closed(page);
+  await expect(page.locator('.layer[data-at=top] .strip')).toBeVisible();
 });
 
 test.describe('長押しの振動', () => {
@@ -251,7 +258,7 @@ test.describe('長押しの振動', () => {
     expect(await page.locator('#list .feel > input[switch]').count()).toBe(0); // ふだんはスイッチにしない。スクロールを妨げるため
     await touch(page, 'touchstart', x, y);
     expect(await state(page, x)).toEqual({ on: true, side: '右', off: false, there: true });
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
     expect((await state(page, x)).side).toBe('左');
     await settled(page);
     const m = (await item(page, 'ほかの人とまとめる').boundingBox())!, mx = Math.round(m.x + 40);
@@ -289,7 +296,7 @@ test.describe('長押しの振動', () => {
     for (let i = 0; i < 3; i++) {
       const b = (await rows(page).nth(1).boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
       await touch(page, 'touchstart', x, y);
-      await expect(page.locator('.peek')).toBeVisible();
+      await expect(page.locator('.peek.open')).toBeVisible();
       const m = (await item(page, '所属にする').boundingBox())!;
       await touch(page, 'touchmove', Math.round(m.x + 40), Math.round(m.y + 20));
       await touch(page, 'touchend', Math.round(m.x + 40), Math.round(m.y + 20));
@@ -302,14 +309,14 @@ test.describe('長押しの振動', () => {
   test('滑らせている途中で中断されたら、色を残さず、選びもしない', async ({ page }) => {
     const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
     await touch(page, 'touchstart', x, y);
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
     await settled(page);
     const m = (await item(page, 'この人をゴミ箱へ移す').boundingBox())!;
     await touch(page, 'touchmove', Math.round(m.x + 40), Math.round(m.y + 20));
     await expect(page.locator('.peek-menu .hot')).toHaveCount(1);
     await touch(page, 'touchcancel', Math.round(m.x + 40), Math.round(m.y + 20));
     await expect(page.locator('.peek-menu .hot')).toHaveCount(0);
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
     await expect(page.locator('.sheet')).toHaveCount(0);
   });
   test('すぐ離したときと、スクロールが始まったときも、スイッチを残さない', async ({ page }) => {
@@ -325,7 +332,7 @@ test.describe('長押しの振動', () => {
     await touch(page, 'touchmove', x, y + 20);
     expect(await state(page, x)).toMatchObject({ on: false, off: true });
     await touch(page, 'touchend', x, y + 20);
-    await expect(page.locator('.lift, .peek')).toHaveCount(0);
+    await expect(page.locator('.peek')).toHaveCount(0);
   });
   test('スクロールを妨げていると気づいたら、振動を止める', async ({ page }) => {
     await page.setViewportSize({ width: 402, height: 500 });
@@ -340,7 +347,60 @@ test.describe('長押しの振動', () => {
     await expect(page.locator('.feel')).toHaveCount(0);
     await press(page, 0, 620); // 振動はなくても、長押しは使える
     await page.mouse.up();
-    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.peek.open')).toBeVisible();
+  });
+  test('後ろの一覧が流れても、滑らせて選べ、離すと元の位置に戻る', async ({ page }) => {
+    await page.setViewportSize({ width: 402, height: 560 });
+    const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40), main = page.locator('main'), place = async () => Math.round((await rows(page).nth(3).boundingBox())!.y), before = await place();
+    await touch(page, 'touchstart', x, y);
+    await expect(page.locator('.peek.open')).toBeVisible();
+    await settled(page);
+    const m = (await item(page, 'ほかの人とまとめる').boundingBox())!, mx = Math.round(m.x + 40), my = Math.round(m.y + 20);
+    // iPhoneが後ろの一覧を動かし始め、pointer の知らせを打ち切った状態をまねる
+    await page.evaluate(() => { (window as any).__target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 9, isPrimary: true, pointerType: 'touch' })); });
+    await main.evaluate((e) => { e.scrollTop = 70; });
+    await page.waitForTimeout(60);
+    expect(await place()).toBe(before); // 見た目は動かない
+    await touch(page, 'touchmove', mx, my);
+    await expect(page.locator('.peek-menu .hot')).toHaveText('ほかの人とまとめる');
+    await touch(page, 'touchend', mx, my);
+    await expect(page.getByRole('dialog', { name: 'まとめる人を選ぶ' })).toBeVisible();
+    await settled(page);
+    expect([await main.evaluate((e) => [e.scrollTop, getComputedStyle(e).overflowY]), await place()]).toEqual([[0, 'auto'], before]);
+  });
+  test('開いているあいだ、一覧のスクロールの作りを変えない', async ({ page }) => {
+    // 変えると、iPhoneは指が離れたとみなし、振動しなくなる
+    const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
+    await touch(page, 'touchstart', x, y);
+    await expect(page.locator('.peek.open')).toBeVisible();
+    for (let i = 0; i < 4; i++) { expect(await page.locator('main').evaluate((e) => getComputedStyle(e).overflowY)).toBe('auto'); await page.waitForTimeout(60); }
+    await touch(page, 'touchend', x, y);
+  });
+  test('動かすのは、描き直しの要らないものだけ', async ({ page }) => {
+    const b = (await rows(page).nth(1).boundingBox())!;
+    await page.mouse.move(b.x + 200, b.y + 40);
+    await page.mouse.down();
+    for (let i = 0; i < 12; i++) { await page.waitForTimeout(60); expect(await moving(page)).toEqual([]); }
+    await page.mouse.up();
+    await page.mouse.click(6, 300);
+    for (let i = 0; i < 4; i++) { expect(await moving(page)).toEqual([]); await page.waitForTimeout(50); }
+  });
+  test('振動を試す画面で、それぞれの動きを数えて見せる', async ({ page }) => {
+    await page.getByRole('button', { name: '設定' }).tap();
+    await settled(page);
+    await page.getByRole('button', { name: '振動を試す' }).tap();
+    await settled(page);
+    await audit(page, '.layer[data-at=top]');
+    for (const i of [0, 1, 2]) {
+      const b = (await page.locator('.pad-box').nth(i).boundingBox())!, x = Math.round(b.x + 60), y = Math.round(b.y + 50);
+      await touch(page, 'touchstart', x, y);
+      await touch(page, 'touchmove', x + 2, y);
+      await expect(page.locator('.pad-box').nth(i)).toHaveClass(/on/);
+      await touch(page, 'touchmove', x + 4, y);
+      await touch(page, 'touchmove', x + 5, y);
+      await touch(page, 'touchend', x + 5, y);
+    }
+    await expect(page.locator('pre')).toContainText(/1: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n2: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n3: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n4: まだ/);
   });
   test('設定で止められる', async ({ page }) => {
     expect(await page.locator('.feel').count()).toBeGreaterThan(0);

@@ -1,6 +1,6 @@
 // 検証で見つかった不具合が、二度と起きないこと（画面の側）
 import { aiCard, aiMessage } from '../harness-data';
-import { audit, expect, register, seed, settled, test } from './fixtures';
+import { audit, expect, register, seed, settled, steady, test } from './fixtures';
 
 type Page = import('@playwright/test').Page;
 const top = (page: Page) => page.locator('.layer[data-at=top]');
@@ -137,15 +137,21 @@ test.describe('撮影', () => {
     const front = file('a.jpg', await photo(page, { desk: 'grey' })), back = file('b.jpg', await photo(page, { desk: 'grey', card: 'band' }));
     await pick.setInputFiles(front);
     await expect(none).toBeEnabled();
-    await page.evaluate(() => { const real = window.createImageBitmap; (window as any).createImageBitmap = async (...a: [ImageBitmapSource]) => { if (a[0] instanceof File) await new Promise((r) => setTimeout(r, 900)); return real(...a); }; });
+    // 合図するまで写真が開かないようにして、開いている途中を作る
+    await page.evaluate(() => { const real = window.createImageBitmap, w = window as any; w.__open = () => {}; w.createImageBitmap = async (...a: [ImageBitmapSource]) => { if (a[0] instanceof File) await new Promise<void>((r) => { w.__open = r; }); return real(...a); }; });
+    const release = () => page.evaluate(() => (window as any).__open());
     await pick.setInputFiles(back);
     await expect(none).toBeDisabled();
+    await release();
     await expect.poll(cards, { timeout: 12_000 }).toEqual([1]);
     await pick.setInputFiles(front);
     await expect(page.getByRole('button', { name: 'シャッター' })).toBeDisabled();
+    await release();
     await expect(none).toBeEnabled({ timeout: 12_000 });
     await pick.setInputFiles(back);
+    await expect(none).toBeDisabled();
     await page.getByRole('button', { name: '撮影をやめる' }).tap();
+    await release();
     await page.waitForTimeout(2200);
     expect(await cards()).toEqual([1]);
   });
@@ -661,7 +667,7 @@ test.describe('画面のずれ', () => {
   const layout = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#root, .app, .stack, .layer, main, .ps, .sc, .dock, .top, .sheet, .menu, .cv, .bar, .msg, .edit-crop, .srch, .memo, .hero, .ed, .act2, [id^="e-"]')].filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return `${e.id || e.className} ${[b.left, b.top, b.width, b.height, e.scrollLeft, e.scrollTop].map(Math.round).join()}`; }).concat(`${scrollX},${scrollY},${document.body.scrollTop}`));
   const turn = async (page: Page) => {
     await settled(page);
-    const before = await layout(page);
+    const before = await steady(page, () => layout(page));
     await page.setViewportSize(WIDE);
     await expect(page.getByText('縦向きでお使いください')).toBeVisible();
     expect(await page.evaluate(() => [[40, 40], [426, 200], [820, 370]].every(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.turn')))).toBe(true);
@@ -670,7 +676,7 @@ test.describe('画面のずれ', () => {
     await expect(page.getByText('縦向きでお使いください')).toBeHidden();
     expect(await layout(page)).toEqual(before); // 戻した直後から、元どおり
     await page.waitForTimeout(1100);
-    expect(await layout(page)).toEqual(before);
+    expect(await steady(page, () => layout(page))).toEqual(before);
   };
   test.beforeEach(({ page }) => page.setViewportSize(TALL));
   test('一覧とシート: 横にして戻しても、位置が変わらない', async ({ page, dev }) => {

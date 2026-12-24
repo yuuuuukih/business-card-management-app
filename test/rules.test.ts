@@ -22,6 +22,12 @@ test('GitHubに置くファイルに、秘密情報らしいものがない', ()
   for (const f of all) assert.ok(!/sk-ant-[A-Za-z0-9]|gh[pousr]_[A-Za-z0-9]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|\/Users\/[a-z]/.test(readFileSync(f, 'utf8')), f);
 });
 
+test('見本の電話番号は、どこにもかからない番号だけ', () => {
+  // 局番が0で始まる番号は割り当てられない。1234-5678 は、書き方の例として使う
+  for (const f of ['src', 'test', 'scripts', 'docs', 'mockups'].flatMap(files).filter((f) => !/\.(jpg|png)$/.test(f)))
+    for (const [n] of readFileSync(f, 'utf8').matchAll(/(?<![\d-])0\d{1,3}-\d{2,4}-\d{4}(?![\d-])/g)) assert.match(n, /-0\d{2,3}-|-(123-4567|1234-5678)$/, `${f}: ${n}`);
+});
+
 test('画面のコードは、文字をHTMLとして解釈する方法を使わない', () => {
   for (const { f, text } of [...code('src/web'), ...code('src/demo')]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc/.test(text), f);
 });

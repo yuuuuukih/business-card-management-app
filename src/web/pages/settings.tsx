@@ -50,7 +50,7 @@ export function SettingsPage({ back }: { back: () => void }) {
 export function TrashPage({ back }: { back: () => void }) {
   const [items, setItems] = useState<TrashItem[] | null>(null), [target, setTarget] = useState<TrashItem | null>(null);
   const load = async () => setItems((await attempt(() => api.trash())) ?? []);
-  useEffect(() => void load(), []);
+  useEffect(() => void load(), [state.restores]);
   const left = (t: TrashItem) => Math.max(0, Math.ceil((t.deletedAt + TRASH_DAYS * 86_400_000 - Date.now()) / 86_400_000));
   const restore = async (t: TrashItem) => { if (await attempt(async () => { await api.restore(t); return true; })) { toast('元に戻しました'); await Promise.all([load(), loadAll().catch(() => {})]); } else await load(); };
   const destroy = async (t: TrashItem) => { if (await attempt(async () => { await api.destroy(t); return true; })) { if (t.kind === 'cards') forgetImages(t.id); toast('完全に消しました'); } await load(); };

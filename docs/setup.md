@@ -160,3 +160,17 @@ npm run release
 | 読み取りが「残高が足りません」 | Claude Consoleのクレジットと、支出の上限 |
 | 端末をなくした | Zero Trust → Access controls → Applications → アプリ → **Revoke existing tokens**。続けて Team & Resources → Users で、パスキーも削除する |
 | 誤って消した | ゴミ箱から戻す。それでもだめなら、7日以内なら `npx wrangler d1 time-travel` でデータを戻せる（画像は戻らない） |
+
+## 公開デモを出す
+
+```bash
+npm run release:demo
+```
+
+アカウント全体をAccessで守っていると、最初はデモにもログイン画面が出る。Workers & Pages → **`meishi-demo`**（`meishi` ではない）→ Security → Manage Worker policies で、Scopeを **All traffic**、ポリシーを「Make this Worker public」にして「Apply Access」を押す。全体の守りは変えない。
+
+公開したデモを相手に、手元と同じテストをするには:
+
+```bash
+DEMO_AT=https://meishi-demo.business-card-management-app.workers.dev/ npx playwright test demo
+```

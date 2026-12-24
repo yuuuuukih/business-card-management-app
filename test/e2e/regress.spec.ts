@@ -807,6 +807,23 @@ test.describe('ホーム画面から開いたとき', () => {
   });
 });
 
+test('お知らせの「元に戻す」で戻したら、開いているゴミ箱の一覧からも消える', async ({ page, dev }) => {
+  await register(dev, await seed(dev, 1));
+  await page.reload();
+  await page.locator('#list .row').first().tap();
+  await settled(page);
+  await page.getByRole('button', { name: 'その他の操作' }).tap();
+  await page.getByRole('menuitem', { name: 'この人をゴミ箱へ移す' }).tap();
+  await page.getByRole('button', { name: 'ゴミ箱へ移す', exact: true }).tap();
+  await expect(page.getByText('さんをゴミ箱へ移しました')).toBeVisible();
+  await page.getByRole('button', { name: '設定' }).tap();
+  await page.getByRole('button', { name: /^ゴミ箱/ }).tap();
+  await expect(page.locator('.gone')).toHaveCount(1);
+  await page.locator('.toast').getByRole('button', { name: '元に戻す' }).tap();
+  await expect(page.getByText('空です', { exact: true })).toBeVisible();
+  await expect(page.locator('.gone')).toHaveCount(0);
+});
+
 test('検索は複数の言葉で絞れ、行に見えない場所に一致したら、どこかを示す', async ({ page, dev }) => {
   await register(dev, await seed(dev, 8).then((ids) => ids.slice(3)));
   await page.reload();

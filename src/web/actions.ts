@@ -177,6 +177,7 @@ const restoreLatest = (kind: 'people' | 'cards', id: string) => async () => {
   await attempt(async () => {
     const item = (await api.trash()).find((t) => t.kind === kind && t.id === id);
     if (item) await api.restore(item);
+    update({ restores: state.restores + 1 });
     await loadAll();
   });
 };

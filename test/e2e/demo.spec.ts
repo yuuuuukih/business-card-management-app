@@ -5,7 +5,8 @@ import { audit, CAMERA, expect, plain, settled, type Page } from './fixtures';
 
 const test = plain.extend<{ site: Awaited<ReturnType<typeof serveDemo>>; tour: boolean }>({
   tour: [true, { option: true }],
-  site: async ({}, use) => { const s = await serveDemo(); await use(s); await s.stop(); },
+  // DEMO_AT に公開したアドレスを入れると、手元ではなく、そこを相手に同じテストをする
+  site: async ({}, use) => { const at = process.env['DEMO_AT'], s = at ? { url: at, seen: [], stop: async () => {} } : await serveDemo(); await use(s); await s.stop(); },
   page: async ({ page, site, tour }, use) => {
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(`例外: ${e.message}`));
@@ -67,8 +68,8 @@ test('仮の名刺が入っていて、本物と同じように直せる。開�
   await settled(page);
   await expect(page.getByText('ログアウト')).toHaveCount(0);
   await page.getByRole('button', { name: /^ゴミ箱/ }).tap();
-  await page.getByRole('button', { name: '元に戻す' }).first().tap();
-  await expect(page.getByText('空です')).toBeVisible();
+  await page.locator('.gone').getByRole('button', { name: '元に戻す' }).tap();
+  await expect(page.getByText('空です', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('すべて架空です')).toBeVisible();
   await expect(page.locator('.cnt span')).toHaveText(count);

@@ -19,7 +19,7 @@
 | 名刺の読み取り | Claude API。モデルは Sonnet 5.6 |
 | 費用 | Claude APIは、契約中のプランに付く月額クレジットの範囲で使う。ほかは0円 |
 | 通信 | 必須。オフライン対応は後から足せる作りにする |
-| ソースコード | GitHubの private repository（yuuuuukih/business-card-management-app） |
+| ソースコード | GitHubで公開（yuuuuukih/business-card-management-app）。秘密の値、本物の名刺、個人のメールアドレスは置かない |
 
 ## 3. 機能
 

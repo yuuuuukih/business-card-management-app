@@ -11,7 +11,7 @@ export const GROUPS: [Group, string][] = [['row', '氏名の行'], ['co', '会�
 export const ORDERS: [Order, string][] = [['name', '氏名順'], ['lv', '役職順'], ['new', 'もらった順']];
 
 export type Tab = 'people' | 'review';
-export type Page = { kind: 'person'; id: string; cardId: string } | { kind: 'edit'; cardId: string } | { kind: 'settings' } | { kind: 'trash' } | { kind: 'feel' };
+export type Page = { kind: 'person'; id: string; cardId: string } | { kind: 'edit'; cardId: string } | { kind: 'settings' } | { kind: 'trash' };
 
 export interface Upload {
   id: string;
@@ -30,8 +30,6 @@ export interface Prefs {
   mode: 'now' | 'old';
   /** 撮った名刺の色味を整えるか。最後に選んだほうを覚えておく */
   tone: boolean;
-  /** 長押しのときに振動させる */
-  tick: boolean;
 }
 const PREFS: Prefs = {
   group: 'm',
@@ -39,7 +37,6 @@ const PREFS: Prefs = {
   opened: { row: true, co: false, dep: false, m: true, none: true },
   mode: 'now',
   tone: true,
-  tick: true,
 };
 
 /** 覚えていた設定を確かめる。知らない値が混ざっていても、開けなくなることのないように */
@@ -51,7 +48,7 @@ function loadList(): Prefs {
     if (has(ORDERS, o)) order[g] = o;
     if (typeof p === 'boolean') opened[g] = p;
   }
-  return { group: has(GROUPS, saved['group']) ? saved['group'] : PREFS.group, order, opened, mode: saved['mode'] === 'old' ? 'old' : 'now', tone: saved['tone'] !== false, tick: saved['tick'] !== false };
+  return { group: has(GROUPS, saved['group']) ? saved['group'] : PREFS.group, order, opened, mode: saved['mode'] === 'old' ? 'old' : 'now', tone: saved['tone'] !== false };
 }
 
 export interface Toast {

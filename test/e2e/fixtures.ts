@@ -38,8 +38,6 @@ export const test = base.extend<{ dev: Dev; url: string; people: Partial<CardDat
     page.on('dialog', (d) => { problems.push(`ダイアログ: ${d.message()}`); void d.dismiss(); });
     page.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) problems.push(`外部への通信: ${r.url()}`); });
     await page.addInitScript(PHOTO);
-    // GitHubの機械（Linux）のWebKitには、iPhoneやMacにあるスイッチの欄がない。同じ条件で試せるように足す
-    await page.addInitScript(() => { if (!('switch' in HTMLInputElement.prototype)) Object.defineProperty(HTMLInputElement.prototype, 'switch', { get() { return this.hasAttribute('switch'); }, configurable: true }); });
     await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP違反: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`)));
     await page.goto(url);
     await expect(page.getByRole('heading', { name: '名刺', exact: true })).toBeVisible();

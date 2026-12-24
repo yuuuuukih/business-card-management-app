@@ -4,8 +4,7 @@ import type { Card, Person } from '../../shared/model';
 import { shortCompany } from '../../shared/text';
 import { useCardImage, useCast } from '../lib/images';
 import { companyOf, currentCards, nameOf, roleOf, titleOf } from '../lib/listing';
-import { canTick } from '../lib/tick';
-import { attempt, cardsOf, editCard, state } from '../store';
+import { attempt, cardsOf, editCard } from '../store';
 
 const HUES = ['#1f5f8b', '#9a7b2f', '#2f7f9e', '#7a2f4f', '#3d6fb6', '#4b7d4a', '#8c4a2f', '#4a4a6a'];
 /** 会社ごとに決まる色。画像を読み込むまでの仮の名刺と、背景に使う */
@@ -54,7 +53,6 @@ export function PersonRow({ person, card, hit, text, onOpen, hold = false }: { p
   return (
     <li>
       <button type="button" class="row" onClick={onOpen} {...(hold ? { 'data-person': person.id, 'data-card': card?.id ?? '' } : {})}>
-        {hold && canTick && state.prefs.tick && <span class="feel" aria-hidden="true"><input type="checkbox" tabIndex={-1} /></span>}
         <span class="th">
           {behind && <span class="bk"><CardFace card={behind} /></span>}
           {card && <CardFace card={card} />}

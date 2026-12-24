@@ -42,7 +42,7 @@
 .is-leaving{pointer-events:none}.menu.is-leaving{animation:mo .21s cubic-bezier(.4,0,.9,.6) forwards}@keyframes mo{to{transform:scale(.6);opacity:0}}.sheet.is-leaving{animation:so .23s cubic-bezier(.4,0,.9,.6) forwards}@keyframes so{to{transform:translateY(106%)}}.dim.is-leaving{animation:fo .22s forwards}@keyframes fo{to{opacity:0}}.toast.is-leaving{animation:mo .21s ease-in forwards}
 
 /* 行の長押しで開く、小さなウィンドウとメニュー（ui/peek.tsx） */
-.row{position:relative;isolation:isolate}.feel,.feel>input{position:absolute;inset:0}.feel{z-index:1}.feel>input{-webkit-user-select:none;user-select:none;width:100%;height:100%;margin:0;opacity:0;-webkit-appearance:none;appearance:none}main[data-still]{overflow:hidden}
+main[data-still]{overflow:hidden}
 /* 押しているあいだは、行の写しだけが見える。動かすものは先に別の層にしておき、動きの途中で描き直させない */
 .peek{position:absolute;inset:0;z-index:8;pointer-events:none}.peek.open{pointer-events:auto;touch-action:none}.peek.leaving{pointer-events:none}
 .peek-bg{position:absolute;inset:0;opacity:0;background:light-dark(#16152a36,#0000007a);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);will-change:opacity}

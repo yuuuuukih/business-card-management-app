@@ -1,8 +1,7 @@
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { letGo, tick, watching, watchTicks } from '../lib/tick';
 import { PersonPage } from '../pages/person';
-import { setPrefs, state, toast, update } from '../store';
+import { state, update } from '../store';
 import { Icon } from './icon';
 import { calm, Front, holding, useEscape, type MenuItem } from './parts';
 import { PersonActions } from './person-menu';
@@ -48,7 +47,7 @@ export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {
 
   useEffect(() => {
     const box = list.current!, quiet = { passive: true };
-    let press: { id: number; x: number; y: number; at: number; touch: boolean; row: HTMLElement; timers: number[] } | null = null, sliding: { id: number; touch: boolean } | null = null, clicked = false, top = 0;
+    let press: { id: number; x: number; y: number; row: HTMLElement; timers: number[] } | null = null, sliding: { id: number; touch: boolean } | null = null, top = 0;
     const rowOf = (e: Event) => (e.target as Element).closest<HTMLElement>('[data-person]');
     /** 押しているあいだに、読み直しで行が消えたり、ほかのページが重なったりしていないか */
     const here = (row: HTMLElement) => row.isConnected && !row.closest('[inert]');
@@ -64,7 +63,6 @@ export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {
       press = null;
       opened.current = holding.on = true;
       mute.current = Infinity;
-      box.dataset['held'] = '';
       top = box.scrollTop;
       (document.activeElement as HTMLElement | null)?.blur();
     };
@@ -73,30 +71,24 @@ export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {
       const row = rowOf(e);
       if (!row || !e.isPrimary || e.button > 0 || holding.on) return;
       const { clientX: x, clientY: y, pointerId: id } = e, touch = e.pointerType === 'touch';
-      press = { id, x, y, touch, at: performance.now(), row, timers: [
+      press = { id, x, y, row, timers: [
         window.setTimeout(() => { if (here(row)) ready(row, x, y); }, READY_AT),
-        window.setTimeout(() => { if (!here(row) || !control.current) return quit(); tick(); sliding = { id, touch }; open(); control.current.open(); }, OPEN_AT),
+        window.setTimeout(() => { if (!here(row) || !control.current) return quit(); sliding = { id, touch }; open(); control.current.open(); }, OPEN_AT),
       ] };
     };
     const move = (e: PointerEvent) => {
-      if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) { quit(); letGo(); }
+      if (press && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) quit();
       else if (sliding && !sliding.touch && e.pointerId === sliding.id) control.current?.slide(e.clientX, e.clientY);
     };
     const up = (e: PointerEvent) => {
-      if (press?.id === e.pointerId) {
-        // 振動の仕掛けを使うと、0.2秒より長く押して離したときに、iPhoneがタップを捨てることがありうる。そのときは代わりに開く
-        const { row, at } = press, tap = e.type === 'pointerup' && watching() && performance.now() - at > 180;
-        clicked = false;
-        if (tap) setTimeout(() => { if (!clicked && here(row)) row.click(); }, 420);
-        quit();
-      }
+      if (press?.id === e.pointerId) quit();
       if (!sliding || sliding.touch || e.pointerId !== sliding.id) return;
       sliding = null;
       if (e.type === 'pointerup') control.current?.drop();
       else control.current?.slide(-1, -1);
     };
     // 開いた後に指を滑らせると、後ろの一覧がスクロールを始め、pointer の知らせは打ち切られる。touch の知らせは続くので、指のときはこちらで追う。
-    // 一覧のスクロールをここで止めると、iPhoneは指が離れたとみなし、振動も滑らせて選ぶ操作も効かなくなる
+    // 一覧のスクロールをここで止めると、iPhoneは指が離れたとみなし、滑らせて選べなくなるおそれがある
     const finger = (e: TouchEvent) => {
       if (!sliding?.touch) return;
       const t = e.changedTouches[0];
@@ -117,9 +109,9 @@ export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {
       for (const el of parts()) el.style.translate = '';
       later(() => { delete box.dataset['still']; });
     };
-    const away = () => { if (document.visibilityState === 'hidden') { quit(); letGo(); } };
+    const away = () => { if (document.visibilityState === 'hidden') quit(); };
     // 長押しの指を離したときに起きるクリックは、行を開く操作ではない
-    const click = (e: MouseEvent) => { clicked = true; if (e.detail > 0 && performance.now() < mute.current) { e.stopPropagation(); e.preventDefault(); } };
+    const click = (e: MouseEvent) => { if (e.detail > 0 && performance.now() < mute.current) { e.stopPropagation(); e.preventDefault(); } };
     const fresh = () => { mute.current = 0; };
     const context = (e: MouseEvent) => { const row = rowOf(e); if (!row) return; e.preventDefault(); if (holding.on || press) return; open(); ready(row, e.clientX || row.getBoundingClientRect().left + 40, e.clientY, true); };
     box.addEventListener('pointerdown', down, quiet);
@@ -140,10 +132,8 @@ export function PeekHost({ list }: { list: RefObject<HTMLElement | null> }) {
       removeEventListener('pointerdown', fresh, true); removeEventListener('click', click, true); document.removeEventListener('visibilitychange', away);
     };
   }, []);
-  useEffect(() => (state.prefs.tick ? watchTicks(list.current!, () => { setPrefs({ tick: false }); toast('スクロールを優先し、長押しの振動を止めました'); }) : undefined), [state.prefs.tick]);
-
   /** 片付ける。次の長押しがもう始まっていれば、そちらには触れない */
-  const done = (which: Held | null) => { if (which !== latest.current) return; delete list.current?.dataset['held']; if (opened.current) holding.on = opened.current = false; setHeld(null); };
+  const done = (which: Held | null) => { if (which !== latest.current) return; if (opened.current) holding.on = opened.current = false; setHeld(null); };
   const who = held ?? kept.current, person = who && state.people.get(who.personId), gone = held !== null && !person;
   useEffect(() => { if (gone) done(held); }, [gone]);
   if (!who || !person) return null;
@@ -234,13 +224,13 @@ function Peek({ held, name, items, control, mute, onDone }: { held: Held; name: 
   const choose = (i: number) => { const item = items[i]; if (!item || step.current !== 'open') return; close(); item.onSelect(); };
   useEscape(true, close);
 
-  // 指を滑らせて選ぶ。項目が変わるたびに、小さく鳴らす
+  // 指を滑らせて選ぶ
   const at = (px: number, py: number) => {
     // 開く動きの途中でもずれないよう、開き切ったときの位置で判定する
     const el = menu.current!, a = appBox(), dx = px - a.left - left, dy = py - a.top - (y + h + GAP);
     return dx < 0 || dx > wide || dy < 0 || dy > el.offsetHeight ? -1 : ([...el.children] as HTMLElement[]).findIndex((b) => dy + el.scrollTop >= b.offsetTop && dy + el.scrollTop < b.offsetTop + b.offsetHeight);
   };
-  const point = (i: number) => { if (i === hot.current) return; mark(i); if (i >= 0) tick(); };
+  const point = (i: number) => { if (i !== hot.current) mark(i); };
   const slide = (px: number, py: number) => { if (step.current !== 'open' || (hot.current < 0 && Math.hypot(px - held.start[0], py - held.start[1]) < SLOP)) return; point(at(px, py)); };
   const drop = () => { const i = hot.current; point(-1); if (i >= 0) choose(i); };
   // 選択肢が変わっても、いつも最新のものを使う
@@ -248,7 +238,6 @@ function Peek({ held, name, items, control, mute, onDone }: { held: Held; name: 
   latest.current = { slide, drop };
   useLayoutEffect(() => {
     const twin = held.row.cloneNode(true) as HTMLElement;
-    twin.querySelector('.feel')?.remove();
     copy.current!.append(twin);
     control.current = { open, cancel, slide: (px, py) => latest.current.slide(px, py), drop: () => latest.current.drop() };
     if (held.now) open();

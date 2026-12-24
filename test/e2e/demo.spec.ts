@@ -45,7 +45,7 @@ test('仮の名刺が入っていて、本物と同じように直せる。開�
   await audit(page, '.layer[data-at=top]');
   await openPerson(page, '髙橋 健太郎');
   await expect(page.getByText('この人の名刺 3枚')).toBeVisible();
-  await expect(page.locator('.layer[data-at=top] .hero img')).toBeVisible();
+  await expect(page.locator('.layer[data-at=top] .hero .on img')).toBeVisible();
   await page.getByRole('button', { name: '裏面を見る' }).tap();
   await page.getByRole('textbox', { name: 'メモ' }).fill('デモで書いたメモ');
   await page.getByRole('textbox', { name: 'メモ' }).blur();
@@ -73,6 +73,53 @@ test('仮の名刺が入っていて、本物と同じように直せる。開�
   await page.reload();
   await expect(page.getByText('すべて架空です')).toBeVisible();
   await expect(page.locator('.cnt span')).toHaveText(count);
+});
+
+/** 名刺の向き。1なら表、-1なら裏、0なら真横。at を渡すと、動きをその時点（0〜1）で止めて読む */
+const facing = (page: Page, at?: number) => page.locator('.layer[data-at=top] .flip').evaluate((e, k) => {
+  const [a] = e.getAnimations();
+  if (k !== undefined) { if (!a) return null; a.pause(); a.currentTime = k * Number(a.effect!.getComputedTiming().duration); }
+  return Math.round(new DOMMatrix(getComputedStyle(e).transform).m11 * 100) / 100;
+}, at);
+const finish = (page: Page) => page.locator('.layer[data-at=top] .flip').evaluate((e) => e.getAnimations().forEach((a) => a.finish()));
+
+test('名刺は、どちら向きにも180度回って裏返る。画像は先に用意し、下の文字は動かない', async ({ page, site }) => {
+  // 表は横書き、裏は縦書きの名刺にする。向きが違っても、下の文字を動かさない
+  await page.route(/takahashi-2-back/, async (r) => r.fulfill({ contentType: 'image/jpeg', body: readFileSync('src/demo/cards/yamaguchi.jpg') }));
+  await openPerson(page, '髙橋 健太郎');
+  const top = page.locator('.layer[data-at=top]'), images = top.locator('.flip img'), place = () => top.locator('.cap').evaluate((e) => (e as HTMLElement).offsetTop);
+  await expect(top.locator('.ura .card.tate')).toHaveCount(1);
+  await expect.poll(() => images.evaluateAll((n) => n.map((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 600))).toEqual([true, true]);
+  await images.evaluateAll((n) => n.forEach((i) => i.setAttribute('data-kept', '')));
+  const y = await place(), asked = site.seen.length;
+  for (const [label, from, to] of [['裏面を見る', 1, -1], ['表面を見る', -1, 1]] as const) {
+    await page.getByRole('button', { name: label }).tap();
+    expect(await facing(page, 0)).toBe(from);
+    const middle = await facing(page, 0.4);
+    expect(Math.abs(middle!)).toBeLessThan(0.95);
+    expect(await facing(page, 1)).toBe(to);
+    await finish(page);
+    expect(await facing(page)).toBe(to);
+    expect(await place()).toBe(y);
+  }
+  await expect(top.locator('.flip img[data-kept]')).toHaveCount(2); // 作り直していない
+  expect(site.seen.length).toBe(asked);
+  // 裏も、表の高さに収まる
+  expect(await top.locator('.flip').evaluate((e) => { const h = (s: string) => (e.querySelector(s) as HTMLElement).offsetHeight; return h('.ura .card') - h('.omote .card'); })).toBeLessThanOrEqual(1);
+  // 途中で押し直しても、その向きから戻る
+  await page.getByRole('button', { name: '裏面を見る' }).tap();
+  const on = await facing(page, 0.3);
+  await page.getByRole('button', { name: '表面を見る' }).tap();
+  expect(Math.abs((await facing(page, 0))! - on!)).toBeLessThan(0.05);
+  await finish(page);
+  expect(await facing(page)).toBe(1);
+  // 情報を直す画面でも同じ
+  await page.getByRole('button', { name: 'その他の操作' }).tap();
+  await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+  await settled(page);
+  await page.getByRole('button', { name: '裏面を見る' }).tap();
+  expect(await facing(page, 0)).toBe(1);
+  expect(await facing(page, 1)).toBe(-1);
 });
 
 test('撮って切り抜くところまでは本物。読み取りの手前で、デモでは使えないと知らせる', async ({ page, site }) => {

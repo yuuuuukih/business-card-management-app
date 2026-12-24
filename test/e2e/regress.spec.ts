@@ -495,7 +495,7 @@ test.describe('色味', () => {
     await page.getByRole('button', { name: /^完了/ }).tap();
     await page.locator('main .lst .row').first().tap({ timeout: 12_000 });
     await settled(page);
-    const big = '.layer[data-at=top] .hero img';
+    const big = '.layer[data-at=top] .hero .on img';
     await expect.poll(() => tint(page, big)).toBeLessThan(15);
     const [{ id, toned }] = await dev.app.db('SELECT id, toned FROM cards');
     expect(toned).toBe(1);
@@ -525,7 +525,7 @@ test.describe('色味', () => {
     await page.getByRole('button', { name: /^完了/ }).tap();
     await page.locator('main .lst .row').first().tap({ timeout: 12_000 });
     await settled(page);
-    const big = '.layer[data-at=top] .hero img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色に戻す' });
+    const big = '.layer[data-at=top] .hero .on img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色に戻す' });
     const compare = async (card: string) => {
       await expect(off).toBeVisible();
       if (card === 'white') await expect.poll(() => hue(page, big)).toBeLessThan(15);

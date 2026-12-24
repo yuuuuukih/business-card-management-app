@@ -9,7 +9,7 @@ import { mailLink, mapLink, telLink, webLink } from '../lib/links';
 import { companyOf, dayText, roleOf, titleOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
 import { attempt, cardsOf, editCard, editPerson, state, update } from '../store';
-import { CardFace, hueOf, ToneButton } from '../ui/cards';
+import { CardFace, CardTurn, hueOf, ToneButton } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 import { PersonActions } from '../ui/person-menu';
@@ -88,7 +88,7 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
     body = (
       <>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
-          <div class={`big ${flipped ? 'flip' : ''}`} key={`${card.id}${flipped}`}><CardFace card={card} side={flipped ? 'back' : 'front'} full /></div>
+          <CardTurn key={card.id} card={card} back={flipped} still={peek} />
           <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /></div>
         </div>
         {cards.length > 1 && (

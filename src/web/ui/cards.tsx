@@ -35,6 +35,20 @@ export function CardFace({ card, side = 'front', full = false }: { card: Card; s
   );
 }
 
+/**
+ * 大きな名刺。裏があれば、表と裏を背中合わせに置き、1枚の紙のように回す。
+ * 画像を差し替えないので、どちら向きにも同じように動き、途中で押し直しても続きから戻る。裏の画像も先に読み込んでおく。
+ * 高さは表に合わせる。裏の読み込みや向きの違いで、下の文字を動かさないため
+ */
+export const CardTurn = ({ card, back, still = false }: { card: Card; back: boolean; still?: boolean }) => (
+  <div class="big">
+    <div class={`flip ${card.hasBack && !still ? 'two' : ''} ${back ? 'over' : ''}`}>
+      <div class={`omote ${back ? '' : 'on'}`}><CardFace card={card} full /></div>
+      {card.hasBack && !still && <div class={`ura ${back ? 'on' : ''}`}><CardFace card={card} side="back" full /></div>}
+    </div>
+  </div>
+);
+
 /** 照明で色が偏った画像にだけ出る、整えた色と元の色の切り替え */
 export function ToneButton({ card, side }: { card: Card; side: 'front' | 'back' }) {
   const cast = useCast(card, side), [busy, setBusy] = useState(false);

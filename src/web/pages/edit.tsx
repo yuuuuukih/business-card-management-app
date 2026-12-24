@@ -8,7 +8,7 @@ import { candidatesFor, fileAsNew, removeCard, syncPerson } from '../actions';
 import { api } from '../lib/api';
 import { dayText } from '../lib/listing';
 import { attempt, put, state, toast, update } from '../store';
-import { CardFace, hueOf, ToneButton } from '../ui/cards';
+import { CardTurn, hueOf, ToneButton } from '../ui/cards';
 import { Icon } from '../ui/icon';
 import { Chips, Confirm, Heading, leave, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 import { Kinds, TagPicker, Tags } from '../ui/tags';
@@ -82,7 +82,7 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
     <>
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
-          <div class={`big ${flipped ? 'flip' : ''}`} key={String(flipped)}><CardFace card={card} side={flipped ? 'back' : 'front'} full /></div>
+          <CardTurn card={card} back={flipped} />
           <div class="cap">{card.hasBack && <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /><span>{dayText(day || null)}</span></div>
         </div>
         <div class="pnl">

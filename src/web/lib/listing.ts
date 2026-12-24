@@ -76,7 +76,8 @@ function placeOf(person: Person, cards: Card[], word: string): string | null {
   if (old) return `過去の名刺に一致: ${shortCompany(companyOf(old))} ${titleOf(old)}`;
   const line = person.memo.split('\n').find((l) => fold(l).includes(word));
   if (line) return `メモに一致: ${line.trim().slice(0, 60)}`;
-  return [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].some((t) => has(fold(t))) ? 'タグに一致' : null;
+  const named = (t: string) => has(fold(t)), tag = person.tags.flatMap((id) => state.tags.get(id)?.name ?? []).find(named), kind = [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].find(named);
+  return tag !== undefined ? `タグに一致: ${tag}` : kind !== undefined ? `分類に一致: ${kind}` : null;
 }
 
 /** 空白で区切った言葉が、すべて見つかる人だけを残す */
@@ -126,10 +127,10 @@ export interface Listing {
 }
 
 export function buildListing(group: Group): Listing {
-  const words = wordsOf(state.query), { industry, occupation, seniority } = state.filter, byCompany = group === 'co' || group === 'dep';
+  const words = wordsOf(state.query), { industry, occupation, seniority, tags } = state.filter, byCompany = group === 'co' || group === 'dep';
   const matched = [...state.people.values()].flatMap((person) => {
     const cards = cardsOf(person.id);
-    if ((industry && person.industry !== industry) || (occupation && person.occupation !== occupation) || (seniority && !cards.some((c) => c.isCurrent && c.data.seniority === seniority))) return [];
+    if ((industry && person.industry !== industry) || (occupation && person.occupation !== occupation) || (seniority && !cards.some((c) => c.isCurrent && c.data.seniority === seniority)) || !tags.every((id) => person.tags.includes(id))) return [];
     const hit = hitOf(person, cards, words);
     return hit === null ? [] : [{ person, hit }];
   });

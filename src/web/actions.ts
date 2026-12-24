@@ -1,6 +1,6 @@
 // 複数の画面から使う操作
 import { doubtsOf, personFrom } from '../shared/check';
-import type { Card, CardData, Person } from '../shared/model';
+import type { Card, CardData, Person, Tag } from '../shared/model';
 import { findCandidates, indexPeople, type Candidate, type PeopleIndex } from '../shared/match';
 import { fold, shortCompany } from '../shared/text';
 import { api, ApiError } from './lib/api';
@@ -20,8 +20,9 @@ const undoFiling = (cardId: string) => async () => {
 };
 
 export async function fileAsNew(card: Card): Promise<boolean> {
-  const r = await attempt(() => api.fileNew(card, crypto.randomUUID(), personFrom(card.data)));
+  const r = await attempt(() => api.fileNew(card, crypto.randomUUID(), { ...personFrom(card.data), tags: state.tagging.get(card.id) ?? [] }));
   if (!r) return false;
+  state.tagging.delete(card.id);
   put(r);
   toast(`${r.person.name}さんを登録しました`, undoFiling(card.id));
   return true;
@@ -39,6 +40,29 @@ export async function mergeInto(card: Card, person: Person, relation: Relation, 
   for (const id of r.madePast) { const c = state.cards.get(id); if (c) put({ card: { ...c, isCurrent: false, version: c.version + 1 } }); }
   put(r);
   toast(`${r.person.name}さんにまとめました`, undoFiling(card.id));
+  // 登録前に選んでおいたタグは、まとめた先の人に足す
+  const extra = (state.tagging.get(card.id) ?? []).filter((t) => !r.person.tags.includes(t));
+  state.tagging.delete(card.id);
+  if (extra.length) await attempt(() => editPerson(person.id, { tags: [...r.person.tags, ...extra] }));
+  return true;
+}
+
+/** 新しいタグを作る。同じ名前があれば、それを返す */
+export async function addTag(name: string): Promise<Tag | null> {
+  const tag = await attempt(() => api.createTag(name));
+  if (tag) { state.tags.set(tag.id, tag); update({}); }
+  return tag;
+}
+export async function renameTag(tag: Tag, name: string): Promise<boolean> {
+  const r = await attempt(() => api.renameTag(tag.id, name));
+  if (r) { state.tags.set(r.id, r); update({}); }
+  return r !== null;
+}
+/** タグを消す。付けていた人の番号も変わるので、読み直す */
+export async function removeTag(tag: Tag): Promise<boolean> {
+  if (!(await attempt(async () => { await api.deleteTag(tag.id); return true; }))) return false;
+  await loadAll().catch(() => {});
+  toast(`「${tag.name}」を消しました`);
   return true;
 }
 

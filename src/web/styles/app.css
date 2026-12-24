@@ -35,7 +35,7 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .bx{background:var(--pn);border-radius:26px;overflow:hidden}.bx>h3>.ah{padding:11px 18px;min-height:66px;font-size:17px}.bx>.ab .lst{box-shadow:inset 0 .5px var(--hair)}
 .flat>h3>.ah{padding:0 6px;font-size:15px;color:var(--dim)}.flat .lst{background:var(--pn);border-radius:26px;overflow:hidden}.flat{margin-bottom:12px}
 .sub{margin:0}.sub>h3>.ah{padding:0 18px;background:var(--fill);font-size:14px}.sub .al{color:var(--dim)}
-.pills{display:flex;gap:8px;padding:12px 16px 2px;overflow-x:auto;scrollbar-width:none}.pills button{flex:none;height:44px;border-radius:22px;padding:0 16px;background:var(--pn);display:flex;align-items:center;gap:6px;font-size:15px;font-weight:500;max-width:250px}.pills span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pills svg{width:14px;height:14px;stroke-width:2.4}.pills .on{background:var(--tint);color:var(--ont)}
+.pills{display:flex;gap:6px;padding:12px 16px 2px;overflow-x:auto;scrollbar-width:none}.pills button{flex:none;height:44px;border-radius:22px;padding:0 11px;background:var(--pn);display:flex;align-items:center;gap:3px;font-size:14px;letter-spacing:-.02em;font-weight:500;max-width:250px}.pills span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pills svg{width:12px;height:12px;stroke-width:2.4}.pills .on{background:var(--tint);color:var(--ont)}
 .gh{padding:20px 22px 7px;font-size:15px;font-weight:600;color:var(--dim)}
 .pnl{margin:0 16px;background:var(--pn);border-radius:26px;overflow:hidden}
 .row{width:100%;display:grid;grid-template-columns:84px 1fr;gap:15px;align-items:center;padding:13px 16px}li+li>.row{box-shadow:inset 0 .5px var(--hair)}
@@ -114,10 +114,15 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .f textarea.lines{min-height:0;resize:none}.choose{margin-top:14px}.case .pick{padding:0 0 4px;margin:0 -2px}.case .pick button{background:var(--fill)}
 .unsaved{text-align:start;display:grid;gap:14px;max-height:52vh;overflow-y:auto;width:100%}.unsaved section{background:var(--pn);border-radius:22px;padding:16px;color:var(--ink)}.unsaved h2{font-size:16px;line-height:1.45}.unsaved section p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;margin:8px 0 12px;-webkit-user-select:text;user-select:text}.unsaved .note{padding:0}
 .tx>.mini{display:flex;flex-wrap:wrap;gap:0 20px}.case .pick{margin-bottom:12px}
-.app:has(>.front>.sheet) .toast{bottom:auto;top:calc(16px + var(--st))}
+.app:has(>.front>.sheet,>.front>.peek) .toast{bottom:auto;top:calc(16px + var(--st))}
 
 .cap .o,.cap button{flex:none}.cap{flex-wrap:wrap;justify-content:center;gap:8px 14px}.cap button:disabled{opacity:.5}
 .msg .gl{--g1:rgb(18 13 17/.56);--g2:rgb(18 13 17/.44)}.msg .gd{width:264px}.msg .gd [aria-pressed=true]{color:#fff}.pad.tone{padding-top:14px}
 .auto{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:2px}.auto button{flex:none;min-height:44px;color:var(--tint);font-weight:500;font-size:15px}
 .sheet.tall{height:78%}.who h1,.who p,.tx b,.tx>span,.case h3,.al{overflow-wrap:anywhere}
 .none.few{padding:26px 30px 6px}.none.few b{font-size:16px;margin:0}
+/* 本人が作るタグ */
+.own-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 22px 10px;font-size:14px;color:var(--dim)}.own-h button{flex:none;min-height:44px;margin:-10px 0;color:var(--tint);font-weight:500;font-size:15px}.tg .no{color:var(--dim)}.tg .no::before{content:none}
+.ch .new{background:none;color:var(--tint);font-weight:500;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--tint) 45%,transparent)}.ch button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag-new{display:flex;gap:8px;padding:2px 16px 10px}.tag-new input{flex:1;height:48px;border:0;border-radius:15px;background:var(--pn);padding:0 15px}.tag-new button{flex:none;height:48px;padding:0 20px;border-radius:15px;background:var(--tint);color:var(--ont);font-weight:600}.tag-new button:disabled{opacity:.4}
+.tag-row{display:grid;grid-template-columns:1fr 52px;align-items:center}.tag-row+.tag-row{box-shadow:inset 0 .5px var(--hair)}.tag-row input{height:50px;border:0;background:none;padding:0 16px}.tag-row button{height:50px;display:grid;place-items:center;color:var(--seal)}.tag-row svg{width:20px}

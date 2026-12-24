@@ -109,7 +109,7 @@ test('一覧: 検索、グループ、並べ替え、右上の丸いボタン', 
   const search = page.getByRole('searchbox', { name: '検索' });
   for (const [word, found] of [['高橋', 3], ['たかはし', 3], ['northfield', 1], ['@example.jp', 1], ['ﾅｲﾖ', 0]] as const) { await search.fill(word); await expect(list.locator('.row')).toHaveCount(found); }
   await page.getByRole('button', { name: '検索を消す' }).tap();
-  await page.getByRole('button', { name: 'もらった月ごと' }).tap();
+  await page.getByRole('button', { name: '月ごと' }).tap();
   await settled(page);
   await audit(page, '.menu');
   await page.getByRole('menuitem', { name: '会社と部署' }).tap();
@@ -122,7 +122,7 @@ test('一覧: 検索、グループ、並べ替え、右上の丸いボタン', 
   await settled(page);
   await audit(page, '.layer[data-at=top]');
   expect((await names()).length).toBeGreaterThanOrEqual(4);
-  const round = page.getByRole('button', { name: 'まとめ方、並び順、タグを変える' });
+  const round = page.getByRole('button', { name: 'まとめ方、並び順、絞り込みを変える' });
   await page.locator('main').evaluate((e) => { e.scrollTop = 0; });
   await expect(round).toBeHidden();
   await page.getByRole('button', { name: 'すべて閉じる' }).tap();

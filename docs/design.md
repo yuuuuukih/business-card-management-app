@@ -39,7 +39,8 @@ D1（SQLite）。すべてSTRICT表。時刻はミリ秒の整数、日付は`YY
 
 | 表 | 内容 |
 |---|---|
-| people | 人。氏名、よみ、ローマ字、業種、職種、メモ |
+| people | 人。氏名、よみ、ローマ字、業種、職種、メモ、本人が作ったタグの番号（JSONの並び） |
+| tags | 本人が作ったタグ。名前と、同じ名前を見分けるための形 |
 | cards | 名刺。状態、もらった日（空欄可）、現在か過去か、読み取った内容（JSON）、画像の鍵、本人がまだ見ていない印（unseen）、色味を整えて見せる印（toned） |
 | usage_daily | 1日ごとの読み取り回数とトークン数 |
 | audit | 操作の種類と対象のIDだけ。名刺の内容は書かない。90日で消す |
@@ -113,8 +114,10 @@ uploading → queued → reading → review → filed
 | POST | /api/cards/:id/retry | 読み取りをやり直す |
 | POST | /api/cards/:id/manual | 読み取れなかった名刺を、手で入力できるようにする |
 | POST | /api/people/:id/merge | 別々に登録した人を、もう1人の人にまとめる |
-| PATCH | /api/people/:id | 氏名、メモ、タグを直す |
+| PATCH | /api/people/:id | 氏名、メモ、タグ、分類（業種と職種）を直す |
 | DELETE | /api/people/:id, /api/cards/:id | ゴミ箱へ |
+| GET, POST | /api/tags | 本人が作ったタグの一覧と追加。同じ名前があれば、それを返す |
+| PATCH, DELETE | /api/tags/:id | タグの名前を変える、消す（付けていた人からも外す） |
 | GET | /api/trash | ゴミ箱 |
 | POST | /api/trash/:kind/:id/restore | 元に戻す |
 | DELETE | /api/trash/:kind/:id | 完全に消す |
@@ -199,4 +202,4 @@ GitHubに上げるたびに、守りの抜き取り検査を除くすべてが�
 
 ## 10. 第2版に向けて
 
-第2版の予定は、連絡先への追加、一括の書き出し、Claudeからの検索（閲覧専用）。どれも今のAPIの上に足せる。Claudeからの接続は、画面用のAPIとは別の入口にし、読み取りだけの権限にする。
+第2版の予定は、連絡先への追加、一括の書き出し、英語への切り替え、Claudeからの検索（閲覧専用）。どれも今のAPIの上に足せる。Claudeからの接続は、画面用のAPIとは別の入口にし、読み取りだけの権限にする。

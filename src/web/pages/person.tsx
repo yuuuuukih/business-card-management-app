@@ -13,6 +13,7 @@ import { CardFace, hueOf, ToneButton } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 import { PersonActions } from '../ui/person-menu';
+import { Kinds, TagPicker, Tags } from '../ui/tags';
 
 const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] as const);
 
@@ -59,7 +60,7 @@ function ReceivedOn({ card }: { card: Card }) {
 export function PersonPage({ id, cardId, back, peek = false }: { id: string; cardId: string; back: () => void; peek?: boolean }) {
   const person = state.people.get(id), cards = cardsOf(id);
   const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
-  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [scrolled, setScrolled] = useState(false);
+  const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'kind' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [scrolled, setScrolled] = useState(false);
   // 自動で登録した名刺は、ここで開いたら見たことにする。開いているあいだは知らせを残す
   const [fresh] = useState(() => cards.filter((c) => c.unseen).map((c) => c.id));
   useEffect(() => { if (fresh.length && !peek) void markSeen(fresh); }, []);
@@ -120,8 +121,9 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
           <button type="button" class="kv" onClick={() => setSheet('date')}><span>もらった日</span><b>{card.receivedOn ? dayText(card.receivedOn) : '不明'}</b><Icon name="cal" /></button>
         </div>
         <Memo key={`${id}${state.joins}`} person={person} />
-        <Heading side={<button type="button" class="txt" onClick={() => setSheet('tags')}>直す</button>}>タグ</Heading>
-        <div class="tg"><span>{person.industry}</span><span>{person.occupation}</span><span>{card.data.seniority}</span></div>
+        <Tags ids={person.tags} onEdit={() => setSheet('tags')} />
+        <Heading>分類</Heading>
+        <div class="pnl"><Kinds items={[['業種', person.industry], ['職種', person.occupation], ['役職の階層', card.data.seniority]]} onEdit={() => setSheet('kind')} /></div>
         {cards.length > 1 && (
           <>
             <Heading>所属の移り変わり</Heading>
@@ -136,7 +138,10 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
           <ReceivedOn key={card.id} card={card} />
           <div class="act2"><button type="button" class="btn" onClick={() => { void patchCard(card, () => ({ receivedOn: null })); setSheet(null); }}>不明にする</button></div>
         </Sheet>
-        <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title="タグを直す">
+        <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title="タグ" tall>
+          <TagPicker key={id} make hint="いくつでも選べます" value={person.tags} onChange={async (tags) => (await patchPerson({ tags })) !== null} />
+        </Sheet>
+        <Sheet open={sheet === 'kind'} onClose={() => setSheet(null)} title="分類を直す">
           <h3 class="gh">業種</h3><Chips items={pairs(INDUSTRIES)} value={person.industry} onChange={(industry) => void patchPerson({ industry })} />
           <h3 class="gh">職種</h3><Chips items={pairs(OCCUPATIONS)} value={person.occupation} onChange={(occupation) => void patchPerson({ occupation })} />
           <h3 class="gh">役職の階層（{shortCompany(companyOf(card))}）</h3><Chips items={pairs(SENIORITIES)} value={card.data.seniority} onChange={(seniority) => void patchCard(card, (c) => ({ data: { ...c.data, seniority } }))} />

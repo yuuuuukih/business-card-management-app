@@ -5,8 +5,8 @@ import type { Env } from './env';
 import { readBody, readJson } from './guard';
 import { HttpError, json, rawJson } from './http';
 import { cleanJpeg } from './jpeg';
-import { cardPatch, fileRequest, mergeRequest, newCardMeta, personPatch, seenRequest, splitRequest, uuid, versionOnly } from './schema';
-import { auditIf, conflict, dataText, getCard, getPerson, imageKey, imageKeys, listPage, randomToken } from './store';
+import { cardPatch, fileRequest, mergeRequest, newCardMeta, newTag, personPatch, seenRequest, splitRequest, tagPatch, uuid, versionOnly } from './schema';
+import { auditIf, conflict, dataText, getCard, getPerson, imageKey, imageKeys, KNOWN_TAGS, listPage, randomToken } from './store';
 import type { z } from 'zod';
 
 interface Call {
@@ -37,6 +37,10 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', new RegExp(`^/api/people/${ID}/merge$`), mergePeople],
   ['PATCH', new RegExp(`^/api/people/${ID}$`), patchPerson],
   ['DELETE', new RegExp(`^/api/people/${ID}$`), trashPerson],
+  ['GET', /^\/api\/tags$/, listTags],
+  ['POST', /^\/api\/tags$/, createTag],
+  ['PATCH', new RegExp(`^/api/tags/${ID}$`), renameTag],
+  ['DELETE', new RegExp(`^/api/tags/${ID}$`), deleteTag],
   ['GET', /^\/api\/trash$/, listTrash],
   ['POST', new RegExp(`^/api/trash/(?:people|cards)/${ID}/restore$`), restore],
   ['DELETE', new RegExp(`^/api/trash/(?:people|cards)/${ID}$`), destroy],
@@ -199,7 +203,7 @@ async function fileCard(call: Call): Promise<Response> {
   if (req.mode === 'new') {
     const p = req.person, undo: Undo = { at: now, createdPerson: true, madePast: [] };
     statements = [
-      env.DB.prepare(`INSERT INTO people (id, name, kana, romaji, industry, occupation, created_at, updated_at) SELECT ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9 WHERE EXISTS (SELECT 1 FROM cards WHERE ${pick})`).bind(id, req.version, req.personId, p.name, p.kana, p.romaji, p.industry, p.occupation, now),
+      env.DB.prepare(`INSERT INTO people (id, name, kana, romaji, industry, occupation, created_at, updated_at, tags) SELECT ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ${KNOWN_TAGS(10)} WHERE EXISTS (SELECT 1 FROM cards WHERE ${pick})`).bind(id, req.version, req.personId, p.name, p.kana, p.romaji, p.industry, p.occupation, now, JSON.stringify(p.tags)),
       env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', unseen = 0, data = ?4, undo = ?5, is_current = 1, updated_at = ?6, version = version + 1 WHERE ${pick}`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), now),
     ];
   } else {
@@ -304,16 +308,16 @@ async function splitCard(call: Call): Promise<Response> {
 async function patchPerson(call: Call): Promise<Response> {
   const { env, id, now } = call, p = await body(call, personPatch);
   const result = await env.DB.prepare(
-    `UPDATE people SET name = coalesce(?3, name), kana = coalesce(?4, kana), romaji = coalesce(?5, romaji), industry = coalesce(?6, industry), occupation = coalesce(?7, occupation), memo = coalesce(?8, memo), updated_at = ?9, version = version + 1
+    `UPDATE people SET name = coalesce(?3, name), kana = coalesce(?4, kana), romaji = coalesce(?5, romaji), industry = coalesce(?6, industry), occupation = coalesce(?7, occupation), memo = coalesce(?8, memo), tags = iif(?10 IS NULL, tags, ${KNOWN_TAGS(10)}), updated_at = ?9, version = version + 1
      WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL`,
   )
-    .bind(id, p.version, p.name ?? null, p.kana ?? null, p.romaji ?? null, p.industry ?? null, p.occupation ?? null, p.memo ?? null, now)
+    .bind(id, p.version, p.name ?? null, p.kana ?? null, p.romaji ?? null, p.industry ?? null, p.occupation ?? null, p.memo ?? null, now, p.tags ? JSON.stringify(p.tags) : null)
     .run();
   if (!changed(result)) throw conflict();
   return json(await getPerson(env, id));
 }
 
-/** 別々に登録した人を、1人にまとめる。名刺はすべて移し、メモはつなげる */
+/** 別々に登録した人を、1人にまとめる。名刺はすべて移し、メモはつなげ、タグは両方のものを付ける */
 async function mergePeople(call: Call): Promise<Response> {
   const { env, id, now } = call, { version, into, intoVersion } = await body(call, mergeRequest);
   if (into === id) throw new HttpError(422, 'invalid');
@@ -324,8 +328,10 @@ async function mergePeople(call: Call): Promise<Response> {
   const results = await transact(env, [
     env.DB.prepare(
       `UPDATE people SET memo = CASE WHEN s.memo = '' THEN people.memo WHEN people.memo = '' THEN s.memo ELSE people.memo || char(10, 10) || s.memo END,
-         kana = iif(people.kana = '', s.kana, people.kana), romaji = iif(people.romaji = '', s.romaji, people.romaji), updated_at = ?5, version = people.version + 1
-       FROM (SELECT memo, kana, romaji FROM people WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL) AS s
+         kana = iif(people.kana = '', s.kana, people.kana), romaji = iif(people.romaji = '', s.romaji, people.romaji),
+         tags = (SELECT json_group_array(value) FROM (SELECT value FROM (SELECT value, key AS i FROM json_each(people.tags) UNION ALL SELECT value, key + 1000 FROM json_each(s.tags)) GROUP BY value ORDER BY min(i))),
+         updated_at = ?5, version = people.version + 1
+       FROM (SELECT memo, kana, romaji, tags FROM people WHERE id = ?1 AND version = ?2 AND deleted_at IS NULL) AS s
        WHERE people.id = ?3 AND people.version = ?4 AND people.deleted_at IS NULL`,
     ).bind(id, version, into, intoVersion, now),
     env.DB.prepare(`UPDATE cards SET person_id = ?3, undo = NULL, updated_at = ?5, version = version + 1 WHERE person_id = ?1 AND ${source} AND ${moved}`).bind(id, version, into, intoVersion, now),
@@ -334,6 +340,51 @@ async function mergePeople(call: Call): Promise<Response> {
   ]);
   if (!changed(results[0]) || !changed(results[2])) throw conflict();
   return json(await getPerson(env, into));
+}
+
+// ---------------------------------------------------------------- 本人が作るタグ
+
+const keyOf = (name: string): string => name.normalize('NFKC').toLowerCase();
+const tagById = (env: Env, id: string) => env.DB.prepare('SELECT id, name FROM tags WHERE id = ?1').bind(id).first<{ id: string; name: string }>();
+
+async function listTags({ env }: Call): Promise<Response> {
+  const { results } = await env.DB.prepare('SELECT id, name FROM tags ORDER BY created_at, id').all();
+  return json({ items: results });
+}
+
+/** 同じ名前のタグがあれば、作らずにそれを返す */
+async function createTag(call: Call): Promise<Response> {
+  const { env, now } = call, { id, name } = await body(call, newTag);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO tags (id, name, key, created_at) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT count(*) FROM tags) < ?5 ON CONFLICT DO NOTHING').bind(id, name, keyOf(name), now, LIMITS.tags),
+    auditIf(env, 'tag.create', id, now, 'changes() > 0'),
+  ]);
+  const tag = await env.DB.prepare('SELECT id, name FROM tags WHERE key = ?1').bind(keyOf(name)).first();
+  if (tag) return json(tag, 201);
+  throw (await tagById(env, id)) ? conflict() : new HttpError(422, 'too_many_tags');
+}
+
+async function renameTag(call: Call): Promise<Response> {
+  const { env, id, now } = call, { name } = await body(call, tagPatch);
+  const [result] = await env.DB.batch([
+    env.DB.prepare('UPDATE tags SET name = ?2, key = ?3 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM tags WHERE key = ?3 AND id <> ?1)').bind(id, name, keyOf(name)),
+    auditIf(env, 'tag.rename', id, now, 'changes() > 0'),
+  ]);
+  const tag = await tagById(env, id);
+  if (!tag) throw new HttpError(404, 'not_found');
+  if (!changed(result)) throw new HttpError(409, 'tag_exists');
+  return json(tag);
+}
+
+/** タグを消し、付けていた人（ゴミ箱の人も）からも外す */
+async function deleteTag({ env, id, now }: Call): Promise<Response> {
+  const results = await env.DB.batch([
+    env.DB.prepare(`UPDATE people SET tags = (SELECT json_group_array(value) FROM json_each(people.tags) WHERE value <> ?1), updated_at = ?2, version = version + 1 WHERE EXISTS (SELECT 1 FROM json_each(people.tags) WHERE value = ?1)`).bind(id, now),
+    env.DB.prepare('DELETE FROM tags WHERE id = ?1').bind(id),
+    auditIf(env, 'tag.delete', id, now, 'changes() > 0'),
+  ]);
+  if (!changed(results[1])) throw new HttpError(404, 'not_found');
+  return json({ ok: true });
 }
 
 // ---------------------------------------------------------------- ゴミ箱

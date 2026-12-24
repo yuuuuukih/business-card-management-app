@@ -4,7 +4,7 @@ import type { Env } from './env';
 import { HttpError } from './http';
 
 // 応答のJSONはSQLiteに組み立てさせる。無料枠のCPU時間（1回10ミリ秒）を使わないため
-const PERSON_JSON = `json_object('id', id, 'name', name, 'kana', kana, 'romaji', romaji, 'industry', industry, 'occupation', occupation, 'memo', memo, 'createdAt', created_at, 'updatedAt', updated_at, 'version', version)`;
+const PERSON_JSON = `json_object('id', id, 'name', name, 'kana', kana, 'romaji', romaji, 'industry', industry, 'occupation', occupation, 'memo', memo, 'tags', json(tags), 'createdAt', created_at, 'updatedAt', updated_at, 'version', version)`;
 const CARD_JSON = `json_object('id', id, 'personId', person_id, 'status', status, 'error', error_code, 'receivedOn', received_on, 'capturedAt', captured_at, 'isCurrent', json(iif(is_current, 'true', 'false')), 'hasBack', json(iif(has_back, 'true', 'false')), 'toned', json(iif(toned, 'true', 'false')), 'unseen', json(iif(unseen, 'true', 'false')), 'data', json(data), 'updatedAt', updated_at, 'version', version)`;
 
 const SOURCE = {
@@ -51,6 +51,9 @@ export function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** JSONで渡した番号のうち、いまもあるタグだけを、渡した順に残す */
+export const KNOWN_TAGS = (n: number): string => `(SELECT json_group_array(value) FROM json_each(?${n}) WHERE value IN (SELECT id FROM tags))`;
 
 /** 操作の記録。直前の変更が実際に行われたときだけ残るよう、条件を付けて使う */
 export const auditIf = (env: Env, action: string, target: string, now: number, condition: string, ...args: (string | number)[]): D1PreparedStatement =>

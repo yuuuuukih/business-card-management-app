@@ -59,9 +59,17 @@ export interface Person {
   industry: Industry;
   occupation: Occupation;
   memo: string;
+  /** 本人が作ったタグの番号。付けた順 */
+  tags: string[];
   createdAt: number;
   updatedAt: number;
   version: number;
+}
+
+/** 本人が作るタグ */
+export interface Tag {
+  id: string;
+  name: string;
 }
 
 export const IMAGE_SIDES = ['front', 'back', 'front-thumb', 'back-thumb'] as const;

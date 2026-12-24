@@ -68,6 +68,9 @@ for (const [i, c] of CARDS.entries()) {
   const r = await dev.app.call('POST', `/api/cards/${ids[i]}/file`, i > 0 && i < 3 ? { mode: 'merge', version: card.version, personId: first, isCurrent: true, pastCardIds: i === 1 ? [ids[0]] : [], data: d } : { mode: 'new', version: card.version, personId: first, person: { name: d.ja.name || d.en.name, kana: d.kana, romaji: d.en.name, industry: d.industry, occupation: d.occupation }, data: d });
   if (r.status !== 200) throw new Error(JSON.stringify(r.body));
 }
+const tags = ['展示会2026', '要フォロー', 'コーヒー好き'].map((name) => ({ id: crypto.randomUUID(), name }));
+for (const t of tags) await dev.app.call('POST', '/api/tags', t);
+await dev.app.db(`UPDATE people SET tags = '${JSON.stringify([tags[0].id, tags[2].id])}' WHERE id = '${people[0]}'`);
 await dev.app.db(`UPDATE people SET memo = '12/22 新製品の展示会で再会。部長に昇進されたとのこと。
 コーヒーは深煎りが好き。次は年明けに工場を見せてもらう。' WHERE id = '${people[0]}'`);
 

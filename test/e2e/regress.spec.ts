@@ -51,7 +51,7 @@ test.describe('メモを失わない', () => {
     await register(dev, await seed(dev, 1));
     await openFirst(page);
     dev.session.delay = 1500;
-    await top(page).getByRole('button', { name: '直す' }).tap();
+    await top(page).getByRole('button', { name: /^業種/ }).tap();
     await settled(page);
     await page.locator('.sheet').getByRole('button', { name: '物流' }).tap();
     dev.session.expired = true;
@@ -67,7 +67,7 @@ test.describe('メモを失わない', () => {
     dev.session.delay = 700;
     await memoBox(page).fill('同時に変える');
     await memoBox(page).blur();
-    await top(page).getByRole('button', { name: '直す' }).tap();
+    await top(page).getByRole('button', { name: /^業種/ }).tap();
     await settled(page);
     await page.locator('.sheet').getByRole('button', { name: '物流' }).tap();
     await kept(dev).toBe('同時に変える');
@@ -680,7 +680,7 @@ test.describe('画面のずれ', () => {
     await turn(page);
     await page.locator('main').evaluate((e) => { e.scrollTop = 333; });
     await turn(page);
-    await page.getByRole('button', { name: 'まとめ方、並び順、タグを変える' }).tap();
+    await page.getByRole('button', { name: 'まとめ方、並び順、絞り込みを変える' }).tap();
     await turn(page);
     await page.getByRole('button', { name: '閉じる', exact: true }).tap();
     await page.locator('main').evaluate((e) => { e.scrollTop = 0; });

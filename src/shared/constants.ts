@@ -23,6 +23,9 @@ export const LIMITS = {
   urls: 6,
   rawText: 4000,
   memo: 20_000,
+  /** 本人が作るタグの、名前の長さと個数 */
+  tag: 30,
+  tags: 100,
   imageBytes: 700_000,
   thumbBytes: 60_000,
   imageSide: 2400,

@@ -1,4 +1,4 @@
-import type { Card, CardData, ImageSide, Person } from '../../shared/model';
+import type { Card, CardData, ImageSide, Person, Tag } from '../../shared/model';
 import { encodeUpload } from '../../shared/upload';
 
 export class ApiError extends Error {
@@ -61,7 +61,7 @@ export interface TrashItem {
 }
 type PersonInput = Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'>;
 export interface CardPatch { data?: CardData; receivedOn?: string | null; isCurrent?: boolean; toned?: boolean }
-export type PersonPatch = Partial<PersonInput & { memo: string }>;
+export type PersonPatch = Partial<PersonInput & { memo: string; tags: string[] }>;
 
 export const api = {
   people: () => everything<Person>('/api/people'),
@@ -73,7 +73,11 @@ export const api = {
   patchPerson: (p: Person, patch: PersonPatch, keepalive = false) => call<Person>('PATCH', `/api/people/${p.id}`, { version: p.version, ...patch }, keepalive),
   /** from の名刺とメモを into に移し、from を消す */
   mergePeople: (from: Person, into: Person) => call<Person>('POST', `/api/people/${from.id}/merge`, { version: from.version, into: into.id, intoVersion: into.version }),
-  fileNew: (c: Card, personId: string, person: PersonInput) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/file`, { mode: 'new', version: c.version, personId, person, data: c.data }),
+  tags: async () => (await call<{ items: Tag[] }>('GET', '/api/tags')).items,
+  createTag: (name: string) => call<Tag>('POST', '/api/tags', { id: crypto.randomUUID(), name }),
+  renameTag: (id: string, name: string) => call<Tag>('PATCH', `/api/tags/${id}`, { name }),
+  deleteTag: (id: string) => call('DELETE', `/api/tags/${id}`),
+  fileNew: (c: Card, personId: string, person: PersonInput & { tags: string[] }) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/file`, { mode: 'new', version: c.version, personId, person, data: c.data }),
   fileAuto: (c: Card, personId: string) => call<{ card: Card; person: Person }>('POST', `/api/cards/${c.id}/file`, { mode: 'auto', version: c.version, personId }),
   seen: (ids: string[]) => call('POST', '/api/cards/seen', { ids }),
   merge: (c: Card, personId: string, isCurrent: boolean, pastCardIds: string[]) => call<{ card: Card; person: Person; madePast: string[] }>('POST', `/api/cards/${c.id}/file`, { mode: 'merge', version: c.version, personId, data: c.data, isCurrent, pastCardIds }),
@@ -92,6 +96,8 @@ const MESSAGES: Record<string, string> = {
   offline: '通信できませんでした。電波の届く場所でもう一度お試しください',
   signed_out: 'ログインし直してください',
   conflict: 'ほかの操作で変わっていたため、読み直しました',
+  tag_exists: '同じ名前のタグがあります',
+  too_many_tags: 'タグは100個まで作れます。使わないタグを消してください',
   too_large: '画像が大きすぎます',
   bad_image: 'この画像は登録できません',
   memo_too_long: '2人のメモを合わせると長すぎます。どちらかを短くしてから、もう一度お試しください',

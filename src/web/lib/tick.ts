@@ -16,6 +16,9 @@ export const canTick = 'switch' in HTMLInputElement.prototype && 'ontouchstart' 
 
 let live: { input: HTMLInputElement; base: number; x: number; left: boolean } | null = null;
 
+/** いま、行に置いた指を追っているか */
+export const watching = (): boolean => live !== null;
+
 const place = (): void => { if (live) live.input.style.left = `${live.x - live.base + (live.left ? -WIDTH - 60 : 60)}px`; };
 
 /** 次に指が動いたときに、1回鳴らす */
@@ -58,7 +61,7 @@ export function watchTicks(box: HTMLElement, onStuck: () => void): () => void {
     place();
     input.setAttribute('switch', '');
   };
-  const move = (e: TouchEvent) => { const t = e.touches[0]; if (live && t) { live.x = t.clientX; place(); } };
+  const move = (e: TouchEvent) => { if ('still' in box.dataset) from = null; const t = e.touches[0]; if (live && t) { live.x = t.clientX; place(); } };
   const end = (e: TouchEvent) => {
     const t = e.changedTouches[0];
     if (from && t && e.type === 'touchend' && !('still' in box.dataset)) {

@@ -61,19 +61,27 @@ const personFields = {
   occupation: z.enum(OCCUPATIONS),
 };
 
+/** 付けるタグ。消えたタグの番号は、保存するときに除く（store.ts の KNOWN_TAGS） */
+const tagIds = z.array(uuid).max(LIMITS.tags).transform((v) => [...new Set(v)]);
+/** タグの名前と、同じ名前かを見分ける形 */
+const tagName = line(LIMITS.tag).refine((v) => v.length > 0);
+export const newTag = z.strictObject({ id: uuid, name: tagName });
+export const tagPatch = z.strictObject({ name: tagName });
+
 export const personPatch = z
   .strictObject({
     version,
     ...z.object(personFields).partial().shape,
     // 長さは、画面の入力欄と同じ数え方で確かめる（部品の数え方では、絵文字が1文字になる）
     memo: z.string().refine((v) => v.length <= LIMITS.memo).transform((v) => cleanText(v, LIMITS.memo)).optional(),
+    tags: tagIds.optional(),
   })
   .refine((v) => Object.keys(v).length > 1);
 
 export const fileRequest = z.discriminatedUnion('mode', [
   /** 本人の確認を待たない登録。内容は受け取らず、読み取って保存してあるものを使う */
   z.strictObject({ mode: z.literal('auto'), version, personId: uuid }),
-  z.strictObject({ mode: z.literal('new'), version, personId: uuid, person: z.strictObject(personFields), data: cardData }),
+  z.strictObject({ mode: z.literal('new'), version, personId: uuid, person: z.strictObject({ ...personFields, tags: tagIds.default([]) }), data: cardData }),
   z.strictObject({
     mode: z.literal('merge'),
     version,

@@ -66,6 +66,9 @@ const M = [
   ['shared', 'src/shared/match.ts', 'MOBILE.test(value) || scores', 'true || scores'],
   ['shared', 'src/web/lib/tone.ts', 'return { front: front.gains, back: front.gains };', 'return { front: front.gains, back: back?.gains ?? null };'],
   ['shared', 'src/web/lib/tone.ts', 'front: front.white ? null : own', 'front: null'],
+  ['tags', 'src/worker/store.ts', ' WHERE value IN (SELECT id FROM tags)', ''],
+  ['tags', 'src/worker/api.ts', 'WHERE (SELECT count(*) FROM tags) < ?5 ON CONFLICT', 'WHERE ?5 = ?5 ON CONFLICT'],
+  ['tags', 'src/worker/api.ts', ' AND NOT EXISTS (SELECT 1 FROM tags WHERE key = ?3 AND id <> ?1)', ''],
   ['regress', 'test/devserver.ts', 'if (req.headers.host !== `localhost:${port}`', 'if (false && req.headers.host !== `localhost:${port}`'],
 ];
 

@@ -8,7 +8,7 @@ import { cleanLine, compareReading, fold, isEmail, kanaToRomaji, looseRomaji, sa
 import { aiCard } from './harness';
 
 const card = (over: Partial<CardData> = {}, id = 'c'): Card => ({ id, personId: null, status: 'review', error: null, receivedOn: null, capturedAt: 0, isCurrent: true, hasBack: false, toned: false, unseen: true, data: aiCard(over), updatedAt: 0, version: 1 });
-const who = (name: string, over: Partial<Person> = {}): Person => ({ id: 'p', name, kana: '', romaji: '', industry: 'IT', occupation: '営業', memo: '', createdAt: 0, updatedAt: 0, version: 1, ...over });
+const who = (name: string, over: Partial<Person> = {}): Person => ({ id: 'p', name, kana: '', romaji: '', industry: 'IT', occupation: '営業', memo: '', tags: [], createdAt: 0, updatedAt: 0, version: 1, ...over });
 const side = (name: string, company = '別の会社') => ({ name, company, department: [], title: '', address: '' });
 const quiet = { emails: [], phones: [], en: side('', '') };
 const match = (a: Partial<CardData>, b: Partial<CardData>, name = '別 人') => findCandidates(card({ ...quiet, ...a }), indexPeople([who(name)], () => [card({ ...quiet, ...b }, 'old')]))[0]?.evidence;

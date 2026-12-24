@@ -5,12 +5,16 @@ import { GROUPS, ORDERS, setPrefs, state, update, type Group } from '../store';
 import { PersonRow } from '../ui/cards';
 import { Icon } from '../ui/icon';
 import { PeekHost } from '../ui/peek';
+import { tagNames, TagPicker } from '../ui/tags';
 import { Chips, Fold, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 
 const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] as const);
 const open = (row: Row) => update({ pages: [...state.pages, { kind: 'person', id: row.person.id, cardId: row.card?.id ?? '' }] });
 
-function TagFilter() {
+const TagFilter = () => <TagPicker value={state.filter.tags} hint="選んだタグが、すべて付いた人に絞り込みます" onChange={(tags) => update({ filter: { ...state.filter, tags } })} />;
+
+/** 業種、職種、役職の階層。それぞれ1つに決まるので、タグとは分けて「分類」と呼ぶ */
+function KindFilter() {
   const f = state.filter, pick = (key: 'industry' | 'occupation' | 'seniority') => (v: string) => update({ filter: { ...f, [key]: f[key] === v ? '' : v } });
   return (
     <>
@@ -25,7 +29,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
   const { prefs, filter, query } = state, group = prefs.group;
   const main = useRef<HTMLElement>(null), mark = useRef<HTMLDivElement>(null), pills = useRef<HTMLDivElement>(null), count = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   const [place, setPlace] = useState({ stuck: false, hidden: false, scrolled: false }), [typing, setTyping] = useState(false);
-  const [menu, setMenu] = useState<{ kind: 'group' | 'order'; at: DOMRect } | null>(null), [sheet, setSheet] = useState<'tag' | 'view' | null>(null);
+  const [menu, setMenu] = useState<{ kind: 'group' | 'order'; at: DOMRect } | null>(null), [sheet, setSheet] = useState<'tag' | 'kind' | 'view' | null>(null);
 
   // 検索バーが上に隠れたら丸いボタンに、3つのボタンが隠れたら右上にもう1つ丸を出す
   const look = () => {
@@ -55,7 +59,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
       {s.children ? s.children.map((d) => <Fold key={d.key} open={isOpen(d.key, true)} onToggle={() => toggle(d.key, true)} look="sub" title={d.title} count={d.rows.length}>{list(d.rows, below)}</Fold>) : list(s.rows, companies === null ? undefined : role)}
     </Fold>
   );
-  const tags = [filter.industry, filter.occupation, filter.seniority].filter(Boolean), small = place.stuck && !typing && !query;
+  const tags = tagNames(filter.tags), kinds = [filter.industry, filter.occupation, filter.seniority].filter(Boolean), small = place.stuck && !typing && !query;
 
   return (
     <>
@@ -70,9 +74,10 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
           {query && <button type="button" class="qx" aria-label="検索を消す" onClick={(e) => { e.preventDefault(); update({ query: '' }); input.current?.focus(); }}><Icon name="x" /></button>}
         </label>
         <div class="pills" ref={pills}>
-          <button type="button" onClick={(e) => setMenu({ kind: 'group', at: e.currentTarget.getBoundingClientRect() })}><span>{GROUPS.find(([k]) => k === group)![1]}{group === 'none' ? '' : 'ごと'}</span><Icon name="down" /></button>
+          <button type="button" onClick={(e) => setMenu({ kind: 'group', at: e.currentTarget.getBoundingClientRect() })}><span>{group === 'm' ? '月' : GROUPS.find(([k]) => k === group)![1]}{group === 'none' ? '' : 'ごと'}</span><Icon name="down" /></button>
           <button type="button" onClick={(e) => setMenu({ kind: 'order', at: e.currentTarget.getBoundingClientRect() })}><span>{ORDERS.find(([k]) => k === prefs.order[group])![1]}</span><Icon name="down" /></button>
           <button type="button" class={tags.length ? 'on' : ''} onClick={() => setSheet('tag')}><span>{tags.join('・') || 'タグ'}</span><Icon name="down" /></button>
+          <button type="button" class={kinds.length ? 'on' : ''} onClick={() => setSheet('kind')}><span>{kinds.join('・') || '分類'}</span><Icon name="down" /></button>
         </div>
         <div class="cnt" ref={count}>
           <span>{people}人{companies !== null && `・${companies}社`}</span>
@@ -87,20 +92,22 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
       <PeekHost list={main} />
       <div class="top">
         <div class={`r ${place.hidden ? 'vb' : ''}`}>
-          <RoundButton id="vb" icon="sort" label="まとめ方、並び順、タグを変える" onClick={() => setSheet('view')} />
+          <RoundButton id="vb" icon="sort" label="まとめ方、並び順、絞り込みを変える" onClick={() => setSheet('view')} />
           <RoundButton icon="gear" label="設定" onClick={onSettings} />
         </div>
       </div>
       <Menu open={menu !== null} onClose={() => setMenu(null)} anchor={menu?.at ?? null}
         items={menu?.kind === 'order' ? ORDERS.map(([k, text]) => ({ text, checked: prefs.order[group] === k, onSelect: () => setOrder(k) })) : GROUPS.map(([k, text]) => ({ text, checked: group === k, onSelect: () => setGroup(k) }))} />
-      <Sheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === 'tag' ? 'タグで絞り込む' : '一覧の見せ方'}>
-        {sheet !== 'tag' && (
+      <Sheet open={sheet !== null} onClose={() => setSheet(null)} title={sheet === 'tag' ? 'タグで絞り込む' : sheet === 'kind' ? '分類で絞り込む' : '一覧の見せ方'}>
+        {sheet === 'view' && (
           <>
             <h3 class="gh">まとめ方</h3><Chips items={GROUPS} value={group} onChange={setGroup} />
             <h3 class="gh">並び順</h3><div class="pad"><Segments items={ORDERS} value={prefs.order[group]} onChange={setOrder} label="並び順" /></div>
           </>
         )}
-        <TagFilter />
+        {sheet === 'view' && <h3 class="gh">タグ</h3>}
+        {sheet !== 'kind' && <TagFilter />}
+        {sheet !== 'tag' && <KindFilter />}
       </Sheet>
     </>
   );

@@ -7,10 +7,11 @@ import { doubtsOf, guessesOf } from '../../shared/check';
 import { candidatesFor, fileAsNew, removeCard, syncPerson } from '../actions';
 import { api } from '../lib/api';
 import { dayText } from '../lib/listing';
-import { attempt, put, state, toast } from '../store';
+import { attempt, put, state, toast, update } from '../store';
 import { CardFace, hueOf, ToneButton } from '../ui/cards';
 import { Icon } from '../ui/icon';
 import { Chips, Confirm, Heading, leave, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
+import { Kinds, TagPicker, Tags } from '../ui/tags';
 
 /** 全角で入れた記号や数字を半角にそろえる */
 const tidy = (v: string) => v.normalize('NFKC').trim();
@@ -30,7 +31,7 @@ const pairs = <T extends string>(list: readonly T[]) => list.map((v) => [v, v] a
 export function EditPage({ cardId, back }: { cardId: string; back: () => void }) {
   const card = state.cards.get(cardId);
   const [data, setData] = useState<CardData | null>(card?.data ?? null), [day, setDay] = useState(card?.receivedOn ?? ''), [lang, setLang] = useState<'ja' | 'en'>(card && !card.data.ja.company && card.data.en.company ? 'en' : 'ja');
-  const [flipped, setFlipped] = useState(false), [tags, setTags] = useState(false), [menu, setMenu] = useState(false), [busy, setBusy] = useState(false), [scrolled, setScrolled] = useState(false);
+  const [flipped, setFlipped] = useState(false), [sheet, setSheet] = useState<'tags' | 'kind' | null>(null), [menu, setMenu] = useState(false), [busy, setBusy] = useState(false), [scrolled, setScrolled] = useState(false);
   const [bad, setBad] = useState<Record<string, string>>({}), [ask, setAsk] = useState(false), start = useRef(JSON.stringify([data, day])), dirty = JSON.stringify([data, day]) !== start.current;
   useEffect(() => { if (!card) { leave.ask = null; back(); } }, [!card]);
   // 書きかけのまま戻ろうとしたら、捨ててよいかを確かめる
@@ -115,8 +116,10 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
         </div>
         <Heading>もらった日</Heading>
         <div class="pnl"><label class="f" for="e-day"><span>空欄のままでも登録できます</span><input id="e-day" type="date" value={day} onChange={(e) => setDay(e.currentTarget.value)} /></label></div>
-        <Heading side={<button type="button" class="txt" onClick={() => setTags(true)}>直す</button>}>{review ? '自動で付けたタグ' : 'タグ'}</Heading>
-        <div class="tg">{review && <><span>{data.industry}</span><span>{data.occupation}</span></>}<span>{data.seniority}</span></div>
+        {review && <Tags ids={state.tagging.get(cardId) ?? []} onEdit={() => setSheet('tags')} />}
+        <Heading>分類</Heading>
+        {review && <p class="sec-t">名刺の内容から、自動で選びました。</p>}
+        <div class="pnl"><Kinds items={[...(review ? [['業種', data.industry], ['職種', data.occupation]] as const : []), ['役職の階層', data.seniority]]} onEdit={() => setSheet('kind')} /></div>
         {data.rawText && <><Heading>名刺の全文</Heading><div class="pnl raw">{data.rawText}</div></>}
         <div class="act2">
           {alike ? (
@@ -135,7 +138,10 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
       <div class="top"><RoundButton icon="back" label="戻る" onClick={back} />{review && <div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div>}</div>
       <Menu open={menu} onClose={() => setMenu(false)} items={[{ text: 'この名刺をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: async () => { if (await removeCard(card)) { leave.ask = null; back(); } } }]} />
       <Confirm open={ask} onClose={() => setAsk(false)} title="直した内容を捨てますか？" text="まだ保存していません。戻ると、直した内容は消えます。" action="捨てて戻る" onYes={() => { leave.ask = null; back(); }} />
-      <Sheet open={tags} onClose={() => setTags(false)} title="タグを直す">
+      <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title="タグ" tall>
+        <TagPicker make hint="いくつでも選べます。登録した人に付きます" value={state.tagging.get(cardId) ?? []} onChange={(ids) => { state.tagging.set(cardId, ids); update({}); }} />
+      </Sheet>
+      <Sheet open={sheet === 'kind'} onClose={() => setSheet(null)} title="分類を直す">
         {review && <><h3 class="gh">業種</h3><Chips items={pairs(INDUSTRIES)} value={data.industry} onChange={(industry) => set({ industry })} /><h3 class="gh">職種</h3><Chips items={pairs(OCCUPATIONS)} value={data.occupation} onChange={(occupation) => set({ occupation })} /></>}
         <h3 class="gh">役職の階層</h3><Chips items={pairs(SENIORITIES)} value={data.seniority} onChange={(seniority) => set({ seniority })} />
       </Sheet>

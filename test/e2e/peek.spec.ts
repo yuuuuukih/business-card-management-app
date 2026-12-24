@@ -42,6 +42,43 @@ test.describe('長押し', () => {
     await rows(page).nth(1).tap();
     await expect(page.locator('.stack > .layer')).toHaveCount(2);
   });
+  test('名刺の画像の上を押しても、振動の仕掛けが働く', async ({ page }) => {
+    expect(await rows(page).first().evaluate((row) => { const b = row.getBoundingClientRect(); return [20, 55, 120, 300].map((x) => document.elementFromPoint(b.left + x, b.top + 40)!.matches('.feel > input')); })).toEqual([true, true, true, true]);
+  });
+  test('閉じる動きの途中でも、一覧に触れる。お知らせが選択肢を隠さない', async ({ page }) => {
+    await hold(page, 0);
+    await page.mouse.click(8, 300);
+    await page.waitForTimeout(60);
+    expect(await page.locator('main').evaluate((m) => getComputedStyle(m).overflowY)).toBe('auto');
+    const b = (await rows(page).nth(1).boundingBox())!;
+    await page.mouse.click(b.x + 200, b.y + 30);
+    await expect(page.locator('.stack > .layer')).toHaveCount(2);
+    await settled(page);
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: 'この人をゴミ箱へ移す' }).tap();
+    await page.locator('.sheet').getByRole('button', { name: 'ゴミ箱へ移す' }).tap();
+    await expect(page.locator('.stack > .layer')).toHaveCount(1);
+    await expect(page.locator('.toast')).toBeVisible();
+    await settled(page);
+    await hold(page, 0);
+    await expect(page.locator('.toast')).toBeVisible();
+    expect(await page.locator('.peek-menu [role=menuitem]').evaluateAll((l) => l.filter((e) => { const b = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).length)).toBe(0);
+  });
+  test('押しているあいだに行が消えたり、別のページが開いたら、何も残さない', async ({ page }) => {
+    await press(page, 0, 300);
+    await rows(page).first().evaluate((e) => e.closest('li')!.remove());
+    await page.waitForTimeout(700);
+    await expect(page.locator('.lift, .peek')).toHaveCount(0);
+    await page.mouse.up();
+    await page.reload();
+    await expect(rows(page).first()).toBeVisible();
+    await settled(page);
+    await press(page, 0, 300);
+    await page.getByRole('button', { name: '設定' }).evaluate((e: HTMLElement) => e.click());
+    await page.waitForTimeout(700);
+    await expect(page.locator('.lift, .peek')).toHaveCount(0);
+    await page.mouse.up();
+  });
   test('早く離せば、ふつうに人のページが開く', async ({ page }) => {
     await press(page, 0, 260);
     await page.mouse.up();
@@ -227,6 +264,53 @@ test.describe('長押しの振動', () => {
     await page.waitForTimeout(450);
     expect((await state(page, mx)).there).toBe(false); // 新しい入力欄に替わっている
     expect(await rows(page).first().locator('.feel > input:not([switch]):not(:disabled)').count()).toBe(1);
+  });
+  test('長めに押して離したのにタップが届かなければ、代わりに開く。届けば二重に開かない', async ({ page }) => {
+    const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
+    await touch(page, 'touchstart', x, y);
+    await page.waitForTimeout(280);
+    await touch(page, 'touchend', x, y); // 合成した指なので、クリックは起きない
+    await expect(page.locator('.stack > .layer')).toHaveCount(2, { timeout: 1500 });
+    await settled(page);
+    await page.getByRole('button', { name: '一覧へ戻る' }).tap();
+    await expect(page.locator('.stack > .layer')).toHaveCount(1);
+    await settled(page);
+    await touch(page, 'touchstart', x, y);
+    await page.waitForTimeout(280);
+    await touch(page, 'touchend', x, y);
+    await rows(page).first().evaluate((e: HTMLElement) => e.click());
+    await page.waitForTimeout(900);
+    await expect(page.locator('.stack > .layer')).toHaveCount(2);
+  });
+  test('滑らせて選んだことを、スクロールの失敗と取り違えない', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 402, height: 620 });
+    await page.locator('main').evaluate((e) => { e.scrollTop = 60; });
+    for (let i = 0; i < 3; i++) {
+      const b = (await rows(page).nth(1).boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
+      await touch(page, 'touchstart', x, y);
+      await expect(page.locator('.peek')).toBeVisible();
+      const m = (await item(page, '所属にする').boundingBox())!;
+      await touch(page, 'touchmove', Math.round(m.x + 40), Math.round(m.y + 20));
+      await touch(page, 'touchend', Math.round(m.x + 40), Math.round(m.y + 20));
+      await expect(page.locator('.peek')).toHaveCount(0);
+      await page.waitForTimeout(500);
+    }
+    await expect(page.locator('.toast')).toHaveCount(0);
+    expect(await page.locator('.feel').count()).toBeGreaterThan(0);
+  });
+  test('滑らせている途中で中断されたら、色を残さず、選びもしない', async ({ page }) => {
+    const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);
+    await touch(page, 'touchstart', x, y);
+    await expect(page.locator('.peek')).toBeVisible();
+    await settled(page);
+    const m = (await item(page, 'この人をゴミ箱へ移す').boundingBox())!;
+    await touch(page, 'touchmove', Math.round(m.x + 40), Math.round(m.y + 20));
+    await expect(page.locator('.peek-menu .hot')).toHaveCount(1);
+    await touch(page, 'touchcancel', Math.round(m.x + 40), Math.round(m.y + 20));
+    await expect(page.locator('.peek-menu .hot')).toHaveCount(0);
+    await expect(page.locator('.peek')).toBeVisible();
+    await expect(page.locator('.sheet')).toHaveCount(0);
   });
   test('すぐ離したときと、スクロールが始まったときも、スイッチを残さない', async ({ page }) => {
     const b = (await rows(page).first().boundingBox())!, x = Math.round(b.x + 200), y = Math.round(b.y + 40);

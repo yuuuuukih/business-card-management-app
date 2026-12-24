@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Seniority } from '../shared/constants';
-import type { Card, Person } from '../shared/model';
+import type { Card, Person, Tag } from '../shared/model';
 import { api, ApiError, messageOf, whenSignedOut, type CardPatch, type PersonPatch } from './lib/api';
 import { forgetImages } from './lib/images';
 import { applyAppearance, loadAppearance, loadPrefs, savePrefs, type Appearance } from './lib/theme';
@@ -63,6 +63,10 @@ export const state = {
   phase: 'loading' as 'loading' | 'ready' | 'failed' | 'signedout',
   people: new Map<string, Person>(),
   cards: new Map<string, Card>(),
+  /** 本人が作ったタグ。作った順 */
+  tags: new Map<string, Tag>(),
+  /** 登録前の名刺に、付けておくタグ（名刺の番号ごと）。登録するときに人へ移す */
+  tagging: new Map<string, string[]>(),
   uploads: [] as Upload[],
   tab: 'people' as Tab,
   pages: [] as Page[],
@@ -70,7 +74,7 @@ export const state = {
   instant: false,
   capture: false,
   query: '',
-  filter: { industry: '', occupation: '', seniority: '' } as { industry: string; occupation: string; seniority: Seniority | '' },
+  filter: { industry: '', occupation: '', seniority: '', tags: [] } as { industry: string; occupation: string; seniority: Seniority | ''; tags: string[] },
   /** 開閉の状態。会社名を含むので、端末には保存しない */
   open: {} as Record<string, boolean>,
   prefs: loadList(),
@@ -135,7 +139,7 @@ export function toast(text: string, undo?: Toast['undo']): void {
 whenSignedOut(() => {
   // ログインが切れたら、メモリーの中の名刺もすぐに消す
   forgetImages();
-  update({ phase: 'signedout', people: new Map(), cards: new Map(), pages: [], capture: false, toast: null });
+  update({ phase: 'signedout', people: new Map(), cards: new Map(), tags: new Map(), tagging: new Map(), pages: [], capture: false, toast: null });
 });
 
 // 読み直しのあいだに変わったものを、読み直しの古い結果で上書きしないための控え
@@ -146,13 +150,15 @@ let applied = -1;
 export async function loadAll(): Promise<void> {
   const start = clock;
   try {
-    const [p, c] = await Promise.all([api.people(), api.cards()]), people = new Map(p.map((x) => [x.id, x])), cards = new Map(c.map((x) => [x.id, x]));
+    const [p, c, t] = await Promise.all([api.people(), api.cards(), api.tags()]), people = new Map(p.map((x) => [x.id, x])), cards = new Map(c.map((x) => [x.id, x]));
     // 後から始めた読み直しがもう済んでいれば、この古い結果は使わない
     if ((state.phase as string) === 'signedout' || start < applied) return;
     applied = start;
     const keep = <T>(fresh: Map<string, T>, now: Map<string, T>, id: string) => { const v = now.get(id); v ? fresh.set(id, v) : fresh.delete(id); };
     for (const [id, at] of touched) at > start ? (keep(people, state.people, id), keep(cards, state.cards, id)) : touched.delete(id);
-    update({ phase: 'ready', people, cards });
+    const tags = new Map(t.map((x) => [x.id, x]));
+    // 絞り込みに使っていたタグが、ほかの画面で消されていることがある
+    update({ phase: 'ready', people, cards, tags, filter: { ...state.filter, tags: state.filter.tags.filter((id) => tags.has(id)) } });
   } catch (error) {
     if (!(error instanceof ApiError && error.code === 'signed_out')) update(state.phase === 'ready' ? {} : { phase: 'failed' });
     throw error;

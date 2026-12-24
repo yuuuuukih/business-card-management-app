@@ -391,16 +391,27 @@ test.describe('長押しの振動', () => {
     await page.getByRole('button', { name: '振動を試す' }).tap();
     await settled(page);
     await audit(page, '.layer[data-at=top]');
-    for (const i of [0, 1, 2]) {
-      const b = (await page.locator('.pad-box').nth(i).boundingBox())!, x = Math.round(b.x + 60), y = Math.round(b.y + 50);
+    const pads = page.locator('.pad-box'), lines = page.locator('pre');
+    await expect(pads).toHaveCount(8);
+    for (let i = 0; i < 8; i++) {
+      await pads.nth(i).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const b = (await pads.nth(i).boundingBox())!, x = Math.round(b.x + 60), y = Math.round(b.y + 50);
       await touch(page, 'touchstart', x, y);
       await touch(page, 'touchmove', x + 2, y);
-      await expect(page.locator('.pad-box').nth(i)).toHaveClass(/on/);
+      await expect(pads.nth(i)).toHaveClass(/on/);
       await touch(page, 'touchmove', x + 4, y);
-      await touch(page, 'touchmove', x + 5, y);
-      await touch(page, 'touchend', x + 5, y);
+      await touch(page, 'touchend', x + 4, y);
+      await expect(lines).toContainText(new RegExp(`${i + 1}: − −｜動1/1 .*離\\d+｜払っていない`));
+      await page.waitForTimeout(320);
+      await touch(page, 'touchstart', x, y);
+      await touch(page, 'touchmove', x, y - 50);
+      await touch(page, 'touchend', x, y - 50);
+      await expect(lines).toContainText(new RegExp(`${i + 1}: − −｜.*｜流れない`));
     }
-    await expect(page.locator('pre')).toContainText(/1: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n2: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n3: 0\.\d秒・合図の前に1回、後に2回動いた・離した\n4: まだ/);
+    // 触れる前からスイッチなのは、1と2だけ
+    expect(await page.locator('.pad-box input').evaluateAll((l) => l.map((e) => e.hasAttribute('switch')))).toEqual([true, true, false, false, false, false]);
+    await page.locator('.try').first().getByRole('button', { name: '振動した' }).tap();
+    await expect(lines).toContainText('1: 振動した −｜');
   });
   test('設定で止められる', async ({ page }) => {
     expect(await page.locator('.feel').count()).toBeGreaterThan(0);

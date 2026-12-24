@@ -1,5 +1,5 @@
 // 検証で見つかった不具合が、二度と起きないこと（画面の側）
-import { aiCard } from '../harness-data';
+import { aiCard, aiMessage } from '../harness-data';
 import { audit, expect, register, seed, settled, test } from './fixtures';
 
 type Page = import('@playwright/test').Page;
@@ -188,7 +188,7 @@ test.describe('直す', () => {
     await settled(page);
     await page.getByLabel('役職', { exact: true }).fill('書きかけ');
     const ask = page.getByRole('dialog', { name: '直した内容を捨てますか？' });
-    for (const leave of [() => top(page).getByRole('button', { name: '戻る' }).tap(), () => page.locator('.dock').getByRole('button', { name: /確認待ち/ }).tap(), () => page.getByRole('button', { name: '名刺を撮影' }).tap(), async () => { await page.mouse.move(40, 300); await page.mouse.down(); await page.mouse.move(330, 304, { steps: 8 }); await page.mouse.up(); }]) {
+    for (const leave of [() => top(page).getByRole('button', { name: '戻る' }).tap(), () => page.locator('.dock').getByRole('button', { name: /^確認/ }).tap(), () => page.getByRole('button', { name: '名刺を撮影' }).tap(), async () => { await page.mouse.move(40, 300); await page.mouse.down(); await page.mouse.move(330, 304, { steps: 8 }); await page.mouse.up(); }]) {
       await leave();
       await expect(ask).toBeVisible();
       await settled(page);
@@ -229,7 +229,7 @@ test.describe('同じ人', () => {
     await register(dev, await seed(dev, 2, ['2026-12-24', '2026-12-24']));
     await seed(dev, 1, ['2026-12-24']);
     await page.reload();
-    await page.locator('.dock').getByRole('button', { name: /確認待ち/ }).tap();
+    await page.locator('.dock').getByRole('button', { name: /^確認/ }).tap();
     await expect(page.getByText('候補が2人います')).toBeVisible();
     await expect(page.getByText('もらった日が同じため')).toBeVisible();
     await audit(page, '.layer[data-at=top]');
@@ -283,18 +283,178 @@ test('読み取れない名刺は手で入力でき、止まった読み取り�
   await Promise.all([a, b].map((c) => dev.app.settle(c.body.id, 'failed')));
   await dev.app.db(`UPDATE cards SET status = 'reading', error_code = NULL, updated_at = ? WHERE id = ?`, Date.now() - 700_000, b.body.id);
   await page.reload();
-  await page.locator('.dock').getByRole('button', { name: /確認待ち/ }).tap();
+  await page.locator('.dock').getByRole('button', { name: /^確認/ }).tap();
   await expect(page.getByText('時間がかかっています')).toBeVisible();
   await audit(page, '.layer[data-at=top]');
   await page.getByRole('button', { name: '手で入力' }).tap();
   await settled(page);
   await page.getByLabel('氏名').fill('手入力 太郎');
-  await page.getByRole('button', { name: '新しい人として登録' }).tap();
+  await page.getByRole('button', { name: 'この内容で登録' }).tap();
   await expect(page.getByText('手入力 太郎さんを登録しました')).toBeVisible();
   dev.app.ai.reply = () => ({ json: dev.message() });
   await settled(page);
   await page.getByRole('button', { name: 'もう一度' }).tap();
   await expect(page.locator('.row b')).toHaveText('髙橋 健太郎', { timeout: 12_000 });
+});
+
+test.describe('自動の登録', () => {
+  const one = (name: string, over = {}) => aiCard({ ja: { ...NONE, name, company: '甲社' }, en: NONE, kana: 'さとう けん', emails: [`${name.length}@example.com`], phones: [], urls: [], unsure: [], ...over });
+  test.use({ people: [[one('佐藤 健'), one('佐藤 建', { unsure: ['name'], emails: ['x@example.com'] })], { option: true }] as never });
+  test('読み違いを直したら登録済みの人と同じ氏名になったとき、別の人にせず、選んでもらう', async ({ page, dev }) => {
+    await seed(dev, 2);
+    await page.reload();
+    await expect(page.locator('#list .row')).toHaveCount(1);
+    await page.locator('.dock').getByRole('button', { name: /^確認/ }).tap();
+    await page.getByRole('button', { name: /佐藤 建/ }).tap();
+    await settled(page);
+    await page.getByLabel(/^氏名/).fill('佐藤 健');
+    await page.getByRole('button', { name: 'この内容で登録' }).tap();
+    await expect(page.getByText('同じ人かもしれません')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '佐藤 健さんと同じ人ですか？' })).toBeVisible();
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(1);
+    // 候補がいるときの「直す」では、保存がおもて。別の人としての登録は、はっきり選ぶ
+    await settled(page);
+    await page.getByRole('button', { name: '読み取りを確かめる' }).tap();
+    await settled(page);
+    await audit(page, '.layer[data-at=top]');
+    await page.getByRole('button', { name: '別の人として登録' }).tap();
+    await expect.poll(async () => (await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(2);
+  });
+  test('直したことで別の人の候補に変わったときも、選んでもらう', async ({ page, dev }) => {
+    dev.app.ai.reply = (_b, n) => ({ json: aiMessage([one('佐藤 健'), one('山本 学', { emails: ['m@example.com'] }), one('山本 学', { emails: ['z@example.com'] })][n - 1]) });
+    await register(dev, await seed(dev, 2));
+    await seed(dev, 1);
+    await page.reload();
+    await page.locator('.dock').getByRole('button', { name: /^確認/ }).tap();
+    await page.getByRole('button', { name: '読み取りを確かめる' }).tap();
+    await settled(page);
+    await page.getByLabel(/^氏名/).fill('佐藤 健');
+    await page.getByRole('button', { name: '別の人として登録' }).tap();
+    await expect(page.getByRole('heading', { name: '佐藤 健さんと同じ人ですか？' })).toBeVisible();
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(2);
+  });
+  test('ほかの端末で登録した人がいれば、開いたままの画面でも、自動では登録しない', async ({ page, dev }) => {
+    dev.app.ai.reply = (_b, n) => ({ json: aiMessage(n === 1 ? one('佐藤 花子', { emails: ['h@example.com'] }) : one('佐藤花子', { emails: ['h@example.com'] })) });
+    await register(dev, await seed(dev, 1)); // この画面は、まだ知らない
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await page.getByRole('button', { name: 'シャッター' }).tap();
+    await page.getByRole('button', { name: '裏はなし' }).tap();
+    await page.getByRole('button', { name: /^完了/ }).tap();
+    await expect(page.getByRole('heading', { name: '佐藤 花子さんと同じ人ですか？' })).toBeVisible({ timeout: 12_000 });
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(1);
+  });
+  test('人どうしをまとめた直後に読み直しが遅れても、待たせている名刺を登録しない', async ({ page, dev }) => {
+    dev.app.ai.reply = (_b, n) => ({ json: aiMessage(n === 1 ? one('鈴木 花子', { emails: ['s@example.com'] }) : one('佐藤 花子', { emails: [`h${n}@example.com`] })) });
+    await register(dev, await seed(dev, 2));
+    await seed(dev, 1);
+    await page.reload();
+    await expect(page.locator('.badge')).toHaveText('1');
+    await page.locator('#list .row').filter({ hasText: '鈴木 花子' }).tap();
+    await settled(page);
+    await page.route(/\/api\/(people|cards)(\?.*)?$/, (r) => (r.request().method() === 'GET' ? r.abort() : r.continue()));
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: 'ほかの人とまとめる' }).tap();
+    await settled(page);
+    await page.locator('.choose .row').first().tap();
+    await page.getByRole('button', { name: 'まとめる', exact: true }).tap();
+    await expect(page.getByText('この人の名刺 2枚')).toBeVisible();
+    await page.waitForTimeout(4500);
+    expect(await dev.app.db("SELECT (SELECT count(*) FROM people) AS people, (SELECT count(*) FROM cards WHERE status = 'review') AS held")).toEqual([{ people: 1, held: 1 }]);
+    await expect(page.locator('.badge')).toHaveText('1');
+  });
+  test('人をゴミ箱へ移して取り消すあいだに、待たせている名刺を登録しない', async ({ page, dev }) => {
+    dev.app.ai.reply = () => ({ json: aiMessage(one('佐藤 花子')) });
+    await register(dev, await seed(dev, 1));
+    await seed(dev, 1);
+    await openFirst(page);
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: 'この人をゴミ箱へ移す' }).tap();
+    await settled(page);
+    await page.getByRole('button', { name: 'ゴミ箱へ移す', exact: true }).tap();
+    await expect(page.getByRole('button', { name: '元に戻す' })).toBeVisible();
+    await page.waitForTimeout(3600);
+    dev.session.delay = 1200; // 取り消しに時間がかかる
+    await page.getByRole('button', { name: '元に戻す' }).tap();
+    await expect(page.locator('#list .row')).toHaveCount(1, { timeout: 9000 });
+    await page.waitForTimeout(3500);
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(1);
+    await expect(page.locator('.badge')).toHaveText('1');
+  });
+  test('2つの画面で開いていて片方が登録しても、もう片方が読み取り中のまま止まらない', async ({ page, dev, url }) => {
+    dev.app.ai.reply = () => ({ json: aiMessage(one('佐藤 花子')), delay: 3000 });
+    await dev.app.upload({ images: dev.photos[0]! });
+    const other = await page.context().newPage();
+    await Promise.all([page.reload(), other.goto(url)]);
+    for (const p of [page, other]) await expect(p.locator('#list .row')).toHaveCount(1, { timeout: 20_000 });
+    for (const p of [page, other]) { await p.locator('.dock').getByRole('button', { name: /^確認/ }).tap(); await expect(p.getByText('読み取っています')).toHaveCount(0); }
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(1);
+    await other.close();
+  });
+  test('通信が切れているあいだは登録を待ち、つながれば続ける', async ({ page, dev }) => {
+    await seed(dev, 1);
+    await page.route('**/file', (r) => r.abort());
+    await page.reload();
+    await expect(page.getByText('まだ名刺がありません')).toBeVisible();
+    await page.waitForTimeout(3500);
+    expect((await dev.app.db('SELECT count(*) AS n FROM people'))[0].n).toBe(0);
+    await page.unroute('**/file');
+    await expect(page.locator('#list .row')).toHaveCount(1, { timeout: 12_000 });
+  });
+});
+
+test.describe('色味', () => {
+  /** 暖色の光が当たった写真。白い部分がオレンジがかる */
+  const warm = async (page: Page, card = 'white') => Buffer.from(await page.evaluate(async (card) => {
+    const c = (window as any).__photo({ desk: 'grey', card }) as HTMLCanvasElement, x = c.getContext('2d')!;
+    x.globalCompositeOperation = 'multiply'; x.fillStyle = 'rgb(255,222,176)'; x.fillRect(0, 0, c.width, c.height);
+    const b: Blob = await new Promise((r) => c.toBlob(r as BlobCallback, 'image/jpeg', 0.92)), a = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of a) s += String.fromCharCode(v); return btoa(s);
+  }, card), 'base64');
+  /** 画像の、明るい部分の赤と青の差 */
+  const tint = (page: Page, img: string) => page.locator(img).first().evaluate(async (el) => {
+    const i = el as HTMLImageElement; await i.decode();
+    const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = 90; c.height = 54; x.drawImage(i, 0, 0, 90, 54);
+    const d = x.getImageData(0, 0, 90, 54).data, all: number[] = []; for (let k = 0; k < d.length; k += 4) if (d[k]! > 150) all.push(d[k]! - d[k + 2]!);
+    return all.sort((a, b) => a - b)[all.length >> 1]!;
+  });
+  test('撮った直後に選べる。登録した後も切り替えられ、元の画像は変わらない', async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await page.locator('.cv input[type=file]').setInputFiles(file('warm.jpg', await warm(page)));
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    const got = '.got img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色' });
+    await expect(on).toHaveAttribute('aria-pressed', 'true');
+    expect(await tint(page, got)).toBeLessThan(15);
+    await audit(page, '.cv');
+    await off.tap();
+    await expect.poll(() => tint(page, got)).toBeGreaterThan(40);
+    await on.tap();
+    await page.getByText('切り抜きました').tap(); // 切り抜きを直す画面でも選べる
+    await expect(page.locator('.res img')).toBeVisible();
+    await settled(page);
+    expect(await tint(page, '.res img')).toBeLessThan(15);
+    await audit(page, '.edit-crop');
+    await page.getByRole('button', { name: 'この切り抜きを使う' }).tap();
+    await page.getByRole('button', { name: '裏はなし' }).tap();
+    await page.getByRole('button', { name: /^完了/ }).tap();
+    await page.locator('main .lst .row').first().tap({ timeout: 12_000 });
+    await settled(page);
+    const big = '.layer[data-at=top] .hero img';
+    await expect.poll(() => tint(page, big)).toBeLessThan(15);
+    const [{ id, toned }] = await dev.app.db('SELECT id, toned FROM cards');
+    expect(toned).toBe(1);
+    const bytes = async () => Buffer.from(await (await dev.app.fetch(`/api/cards/${id}/image/front`)).arrayBuffer()).toString('base64'), before = await bytes();
+    await audit(page, '.layer[data-at=top]');
+    await page.getByRole('button', { name: '元の色に戻す' }).tap();
+    await expect.poll(() => tint(page, big)).toBeGreaterThan(40);
+    await page.getByRole('button', { name: '色味を整える' }).tap();
+    await expect.poll(() => tint(page, big)).toBeLessThan(15);
+    expect(await bytes()).toBe(before);
+  });
+  test('色の偏りがなければ、選択は出ない', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await page.locator('.cv input[type=file]').setInputFiles(file('plain.jpg', await photo(page, { desk: 'grey', card: 'white' })));
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(0);
+  });
 });
 
 test('検索は複数の言葉で絞れ、行に見えない場所に一致したら、どこかを示す', async ({ page, dev }) => {

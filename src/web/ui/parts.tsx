@@ -1,7 +1,7 @@
 // 共通の部品。画面の側では、これらを並べるだけにする
 import { render, type ComponentChildren, type CSSProperties } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { state, toast, update } from '../store';
+import { state, toast, undoing, update } from '../store';
 import { Icon, type IconName } from './icon';
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -170,7 +170,7 @@ export function ToastView() {
   return (
     <div class={`toast gl ${state.capture ? 'up' : ''} ${leaving ? 'is-leaving' : ''}`} role="status">
       <span>{value.text}</span>
-      {value.undo && <button type="button" onClick={() => { update({ toast: null }); void value.undo?.(); }}>元に戻す</button>}
+      {value.undo && <button type="button" onClick={() => { undoing.count++; update({ toast: null }); void Promise.resolve(value.undo?.()).finally(() => { undoing.count--; }); }}>元に戻す</button>}
     </div>
   );
 }

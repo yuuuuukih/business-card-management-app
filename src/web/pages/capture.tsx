@@ -14,7 +14,13 @@ interface Shot {
   turn: number;
   cut: Cut;
   url: string;
+  /** 色味を整えた見本。整える必要がなければ null */
+  look: string | null;
 }
+/** 選んだ色味での見え方 */
+const seen = (s: { url: string; look: string | null }): string => (state.prefs.tone && s.look) || s.url;
+const TONES = [['on', '色味を整える'], ['off', '元の色']] as const;
+const TonePick = () => <Segments items={TONES} value={state.prefs.tone ? 'on' : 'off'} onChange={(v) => setPrefs({ tone: v === 'on' })} label="色味" />;
 const middle = (w: number, h: number): Quad => {
   const cw = Math.min(w * 0.8, h * 0.8 * (91 / 55)), ch = cw * (55 / 91), x = (w - cw) / 2, y = (h - ch) / 2;
   return [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]];
@@ -28,11 +34,13 @@ async function openPhoto(file: File): Promise<ImageBitmap> {
   full.close();
   return small;
 }
-const drop = (s: Shot | null) => { if (s) { URL.revokeObjectURL(s.url); s.photo.close(); } };
+const release = (s: { url: string; look: string | null }) => { URL.revokeObjectURL(s.url); if (s.look) URL.revokeObjectURL(s.look); };
+const drop = (s: Shot | null) => { if (s) { release(s); s.photo.close(); } };
+const urlOf = (bytes: Uint8Array<ArrayBuffer>): string => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
 
 async function make(photo: ImageBitmap, quad: Quad, turn: number): Promise<Shot> {
   const cut = await cropper.cut(await createImageBitmap(photo), quad, turn);
-  return { photo, quad, turn, cut, url: URL.createObjectURL(new Blob([cut.full], { type: 'image/jpeg' })) };
+  return { photo, quad, turn, cut, url: urlOf(cut.full), look: cut.look && urlOf(cut.look) };
 }
 
 export function CapturePage({ onClose }: { onClose: () => void }) {
@@ -87,8 +95,9 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     submit(front, shot);
   };
   const submit = (a: Shot, b: Shot | null) => {
-    const upload: Upload = { id: crypto.randomUUID(), receivedOn: state.prefs.mode === 'now' ? today() : null, images: [a.cut.full, a.cut.thumb, ...(b ? [b.cut.full, b.cut.thumb] : [])], preview: a.url, failed: false };
+    const upload: Upload = { id: crypto.randomUUID(), receivedOn: state.prefs.mode === 'now' ? today() : null, images: [a.cut.full, a.cut.thumb, ...(b ? [b.cut.full, b.cut.thumb] : [])], toned: state.prefs.tone && Boolean(a.look || b?.look), preview: a.url, failed: false };
     a.photo.close();
+    if (a.look) URL.revokeObjectURL(a.look);
     if (b) drop(b);
     setFront(null);
     void sendUpload(upload);
@@ -166,7 +175,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       const shot = await make(photo, quad, turn);
-      if (from) URL.revokeObjectURL(from.url);
+      if (from) release(from);
       setEditing(null);
       await keep(shot, at);
     } catch {
@@ -185,7 +194,8 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
         <Segments items={[['now', '今日もらった'], ['old', '過去分']] as const} value={state.prefs.mode} onChange={(mode) => setPrefs({ mode })} label="撮影モード" />
       </div>
       <div class="msg">
-        {front && <button type="button" class="got gl" disabled={busy} onClick={() => setEditing({ photo: front.photo, quad: front.quad, turn: front.turn, side: 'front', from: front })}><img src={front.url} alt="切り抜いた名刺" /><span>切り抜きました<small>タップで直せます</small></span></button>}
+        {front && <button type="button" class="got gl" disabled={busy} onClick={() => setEditing({ photo: front.photo, quad: front.quad, turn: front.turn, side: 'front', from: front })}><img src={seen(front)} alt="切り抜いた名刺" /><span>切り抜きました<small>タップで直せます</small></span></button>}
+        {front?.look && <TonePick />}
         <p class="gl" role="status">{busy ? '切り抜いています' : camera === 'denied' && !front ? 'カメラを使えません。写真から読み込んでください' : camera === 'starting' ? 'カメラを準備しています' : front ? '裏面を撮るか、「裏はなし」を押してください' : left ? `残り${left}枚` : state.prefs.mode === 'now' ? '枠が名刺に合ったら撮影' : 'もらった日は空欄で登録します'}</p>
       </div>
       <div class="bar b">
@@ -202,8 +212,8 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
 
 /** 切り抜きを直す。四隅を指で動かし、90度ずつ回せる */
 function Editor({ photo, quad: start, turn: startTurn, found, importing, busy, onKeep, onDiscard, onDone }: { photo: ImageBitmap; quad: Quad; turn: number; found: boolean; importing: boolean; busy: boolean; onKeep: () => void; onDiscard: () => void; onDone: (quad: Quad, turn: number) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null), pad = useRef<SVGSVGElement>(null), hold = useRef(-1), job = useRef(0);
-  const [quad, setQuad] = useState<Quad>(start), [turn, setTurn] = useState(startTurn), [preview, setPreview] = useState<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), pad = useRef<SVGSVGElement>(null), hold = useRef(-1), job = useRef(0), shown = useRef<{ url: string; look: string | null } | null>(null);
+  const [quad, setQuad] = useState<Quad>(start), [turn, setTurn] = useState(startTurn), [preview, setPreview] = useState<{ url: string; look: string | null } | null>(null);
   const { width: w, height: h } = photo, r = Math.max(w, h) / 30;
   useEffect(() => {
     const k = Math.min(1, 1400 / Math.max(w, h)), c = canvas.current!;
@@ -214,14 +224,16 @@ function Editor({ photo, quad: start, turn: startTurn, found, importing, busy, o
   const render = async (q: Quad, t: number) => {
     const mine = ++job.current;
     try {
-      const { full } = await cropper.cut(await createImageBitmap(photo), q, t), url = URL.createObjectURL(new Blob([full], { type: 'image/jpeg' }));
-      if (mine !== job.current) return URL.revokeObjectURL(url);
-      setPreview((old) => { if (old) URL.revokeObjectURL(old); return url; });
+      const { full, look } = await cropper.cut(await createImageBitmap(photo), q, t), next = { url: urlOf(full), look: look && urlOf(look) };
+      if (mine !== job.current) return release(next);
+      if (shown.current) release(shown.current);
+      shown.current = next;
+      setPreview(next);
     } catch { /* 四隅が不自然なときは、直前の仕上がりを残す */ }
   };
-  useEffect(() => { void render(quad, turn); return () => { job.current++; }; }, []);
+  useEffect(() => { void render(quad, turn); return () => { job.current++; if (shown.current) release(shown.current); }; }, []);
   const at = (e: PointerEvent): [number, number] => { const b = pad.current!.getBoundingClientRect(); return [Math.max(0, Math.min(w, ((e.clientX - b.left) / b.width) * w)), Math.max(0, Math.min(h, ((e.clientY - b.top) / b.height) * h))]; };
-  const release = () => { if (hold.current >= 0) { hold.current = -1; void render(quad, turn); } };
+  const letGo = () => { if (hold.current >= 0) { hold.current = -1; void render(quad, turn); } };
   return (
     <div class="ps scd edit-crop">
       <div class="h sub-h"><h1>切り抜き</h1></div>
@@ -230,13 +242,14 @@ function Editor({ photo, quad: start, turn: startTurn, found, importing, busy, o
         <svg ref={pad} viewBox={`0 0 ${w} ${h}`}
           onPointerDown={(e) => { const p = at(e); let near = r * 3; quad.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < near) { near = d; hold.current = i; } }); if (hold.current >= 0) pad.current!.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => { if (hold.current >= 0) { const p = at(e), next = quad.map((q, i) => (i === hold.current ? p : q)) as Quad; setQuad(next); } }}
-          onPointerUp={release} onPointerCancel={release}>
+          onPointerUp={letGo} onPointerCancel={letGo}>
           <polygon points={quad.map((p) => p.join(',')).join(' ')} style={{ strokeWidth: r / 6 }} />
           {quad.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={r} style={{ strokeWidth: r / 6 }} />)}
         </svg>
       </div>
       <div class="hd"><h2>仕上がり</h2></div>
-      <div class="res">{preview && <img src={preview} alt="切り抜いた名刺" onLoad={(e) => e.currentTarget.classList.toggle('t', e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)} />}</div>
+      <div class="res">{preview && <img src={seen(preview)} alt="切り抜いた名刺" onLoad={(e) => e.currentTarget.classList.toggle('t', e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)} />}</div>
+      {preview?.look && <div class="pad tone"><TonePick /></div>}
       <p class="note">{found ? '丸を動かして、名刺の角に合わせてください。' : '四隅を自動で見つけられませんでした。丸を名刺の角に合わせてください。'}</p>
       <div class="act2"><button type="button" class="btn pri" disabled={busy} onClick={() => onDone(quad, turn)}>この切り抜きを使う</button><button type="button" class="btn" onClick={onDiscard}>{importing ? 'この写真を使わない' : '撮り直す'}</button></div>
       <div class="top"><RoundButton icon="back" label="撮影へ戻る" onClick={onKeep} /><div class="r vb"><button type="button" class="o gl" aria-label="90度回す" onClick={() => { const t = (turn + 1) % 4; setTurn(t); void render(quad, t); }}><Icon name="turn" /></button></div></div>

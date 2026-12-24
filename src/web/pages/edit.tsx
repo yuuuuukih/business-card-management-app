@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { INDUSTRIES, LIMITS, OCCUPATIONS, PHONE_KINDS, SENIORITIES, type FieldKey, type PhoneKind } from '../../shared/constants';
 import type { CardData, Side } from '../../shared/model';
 import { isEmail, safeUrl } from '../../shared/text';
-import { fileAsNew, removeCard, syncPerson } from '../actions';
+import { doubtsOf, guessesOf } from '../../shared/check';
+import { candidatesFor, fileAsNew, removeCard, syncPerson } from '../actions';
 import { api } from '../lib/api';
 import { dayText } from '../lib/listing';
 import { attempt, put, state, toast } from '../store';
-import { CardFace, hueOf } from '../ui/cards';
+import { CardFace, hueOf, ToneButton } from '../ui/cards';
 import { Icon } from '../ui/icon';
 import { Chips, Confirm, Heading, leave, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 
@@ -35,14 +36,15 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
   // 書きかけのまま戻ろうとしたら、捨ててよいかを確かめる
   useEffect(() => { leave.ask = dirty && card ? () => { setAsk(true); return true; } : null; return () => { leave.ask = null; }; }, [dirty, !card]);
   if (!card || !data) return null;
-  const review = card.status === 'review', side = data[lang];
+  const review = card.status === 'review', side = data[lang], alike = review && candidatesFor(card).length > 0;
+  const nameless = !data.ja.name.trim() && !data.en.name.trim();
   const set = (patch: Partial<CardData>) => setData({ ...data, ...patch });
   const setSide = (patch: Partial<Side>, which: 'ja' | 'en' = lang) => set({ [which]: { ...data[which], ...patch } });
-  const low = (key: FieldKey) => data.unsure.includes(key);
+  const doubts = doubtsOf(card.data), guesses = guessesOf(data), low = (key: FieldKey) => doubts.includes(key), hint = (key?: FieldKey) => (key === 'name' && review && nameless ? '　入れてください' : key && low(key) ? '　読み取りに自信がありません' : key && guesses.includes(key) ? '　推測したよみです' : '');
 
   const field = (id: string, label: string, value: string, onInput: (v: string) => void, max: number, key?: FieldKey, mode?: 'email' | 'tel' | 'url') => (
     <label class={`f ${(key && low(key)) || bad[id] ? 'low' : ''}`} for={id}>
-      <span>{label}{key && low(key) && '　読み取りに自信がありません'}{bad[id] && `　${bad[id]}`}</span>
+      <span>{label}{hint(key)}{bad[id] && `　${bad[id]}`}</span>
       <input id={id} value={value} maxLength={max} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} inputMode={mode ?? 'text'} onInput={(e) => onInput(e.currentTarget.value)} />
     </label>
   );
@@ -63,12 +65,14 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
     setBad(wrong);
     if (first) { toast('直してほしい項目があります'); return document.getElementById(first)?.focus(); }
     setBusy(true);
-    const latest = state.cards.get(cardId)!, saved = await attempt(() => api.patchCard(latest, { data: cleaned(data), receivedOn: day || null }));
+    const latest = state.cards.get(cardId)!, met = new Set(candidatesFor(latest).map((c) => c.person.id)), saved = await attempt(() => api.patchCard(latest, { data: cleaned(data), receivedOn: day || null }));
     if (saved) { put({ card: saved }); await syncPerson(latest.data, saved); start.current = JSON.stringify([data, day]); }
-    const ok = saved && (!file || (await fileAsNew(saved)));
+    // 直したことで、登録済みの人と同じだと分かることがある。そのまま別の人にはせず、選んでもらう
+    const alike = saved && file ? candidatesFor(saved).find((c) => !met.has(c.person.id)) : undefined, ok = saved && (!file || alike || (await fileAsNew(saved)));
     setBusy(false);
     if (!ok) return;
-    if (!file) toast('保存しました');
+    if (alike) toast(`${alike.person.name}さんと同じ人かもしれません。どちらかを選んでください`);
+    else if (!file) toast('保存しました');
     leave.ask = null;
     back();
   };
@@ -78,7 +82,7 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
           <div class={`big ${flipped ? 'flip' : ''}`} key={String(flipped)}><CardFace card={card} side={flipped ? 'back' : 'front'} full /></div>
-          <div class="cap">{card.hasBack && <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button>}<span>{dayText(day || null)}</span></div>
+          <div class="cap">{card.hasBack && <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /><span>{dayText(day || null)}</span></div>
         </div>
         <div class="pnl">
           {field('e-name', '氏名', data.ja.name, (name) => setSide({ name }, 'ja'), LIMITS.name, 'name')}
@@ -90,7 +94,7 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
           {field('e-co', '会社', side.company, (company) => setSide({ company }), LIMITS.company, 'company')}
           {lang === 'ja' && field('e-cokana', '会社のよみ', data.companyKana, (companyKana) => set({ companyKana }), LIMITS.company, 'companyKana')}
           <label class={`f ${low('department') ? 'low' : ''}`} for="e-dept">
-            <span>部署（大きい括りから、1行に1つ）{low('department') && '　読み取りに自信がありません'}</span>
+            <span>部署（大きい括りから、1行に1つ）{hint('department')}</span>
             <textarea id="e-dept" class="lines" rows={Math.max(2, side.department.length)} value={side.department.join('\n')} onInput={(e) => setSide({ department: e.currentTarget.value.split('\n').slice(0, LIMITS.departments).map((v) => v.slice(0, LIMITS.department)) })} />
           </label>
           {field('e-title', '役職', side.title, (title) => setSide({ title }), LIMITS.title, 'title')}
@@ -115,8 +119,17 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
         <div class="tg">{review && <><span>{data.industry}</span><span>{data.occupation}</span></>}<span>{data.seniority}</span></div>
         {data.rawText && <><Heading>名刺の全文</Heading><div class="pnl raw">{data.rawText}</div></>}
         <div class="act2">
-          <button type="button" class="btn pri" disabled={busy || (review && !data.ja.name.trim() && !data.en.name.trim())} onClick={() => void save(review)}>{busy ? '保存しています' : review ? '新しい人として登録' : '保存する'}</button>
-          {review && <button type="button" class="btn" disabled={busy} onClick={() => void save(false)}>直した内容だけ保存</button>}
+          {alike ? (
+            <>
+              <button type="button" class="btn pri" disabled={busy} onClick={() => void save(false)}>{busy ? '保存しています' : '直した内容を保存'}</button>
+              <button type="button" class="btn" disabled={busy || nameless} onClick={() => void save(true)}>別の人として登録</button>
+            </>
+          ) : (
+            <>
+              <button type="button" class="btn pri" disabled={busy || (review && nameless)} onClick={() => void save(review)}>{busy ? '保存しています' : review ? 'この内容で登録' : '保存する'}</button>
+              {review && <button type="button" class="btn" disabled={busy} onClick={() => void save(false)}>直した内容だけ保存</button>}
+            </>
+          )}
         </div>
       </div>
       <div class="top"><RoundButton icon="back" label="戻る" onClick={back} />{review && <div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div>}</div>

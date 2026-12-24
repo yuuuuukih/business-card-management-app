@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { FIELD_KEYS, INDUSTRIES, OCCUPATIONS, PHONE_KINDS, SENIORITIES } from '../shared/constants';
 import type { CardData } from '../shared/model';
+import { oddities } from '../shared/check';
 import { cardData } from './schema';
 
 export const MODEL = 'claude-sonnet-5-6';
@@ -57,7 +58,7 @@ const SYSTEM = `あなたは名刺の文字起こし係です。画像は1枚の
 - seniority は役職の階層です。社長、役員、代表、理事、開業している専門職は「経営層」、本部長と部長とそれに準ずる職は「部長級」、課長、室長、次長、課長補佐、マネージャー、グループリーダーは「課長級」、それ以外は「担当」です。
 - industry は勤め先の業種、occupation は本人の職種です。名刺の内容から最も近いものを選びます。
 - rawText は、両面のすべての文字を、読む順に改行で区切って書き写したものです。
-- unsure は、文字がつぶれている、似た字と区別できない、読みを推測した、など確認してほしい項目の名前です。はっきり読めた項目は入れません。
+- unsure は、確認してほしい項目の名前です。ここに文字の項目を入れた名刺だけを本人が確かめ、入れなかった名刺はそのまま登録されます。印刷された文字を正しく写せた自信がない項目を、必ず入れてください。例: ぼけている、つぶれている、光って飛んでいる、指や影で隠れている、端が切れている、似た字と区別できない。はっきり読めた項目は入れません。書かれていないだけの項目も入れません。読みの推測は kana と companyKana だけに入れ、氏名や会社がはっきり読めているなら name や company は入れません。
 
 書かれていない項目は、空文字か空の配列にします。`;
 
@@ -95,7 +96,8 @@ export async function readCard(apiKey: string, front: ArrayBuffer, back: ArrayBu
   }
   const parsed = cardData.safeParse(value);
   if (!parsed.success) throw new ReadError('ai_output', true);
-  return { data: parsed.data, ...usage };
+  const data = parsed.data;
+  return { data: { ...data, unsure: [...new Set([...data.unsure, ...oddities(value as CardData, data)])] }, ...usage };
 }
 
 function toReadError(error: unknown): ReadError {

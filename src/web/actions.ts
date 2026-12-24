@@ -1,19 +1,12 @@
 // 複数の画面から使う操作
+import { doubtsOf, personFrom } from '../shared/check';
 import type { Card, CardData, Person } from '../shared/model';
 import { findCandidates, indexPeople, type Candidate, type PeopleIndex } from '../shared/match';
 import { fold, shortCompany } from '../shared/text';
-import { api } from './lib/api';
+import { api, ApiError } from './lib/api';
 import { companyOf } from './lib/listing';
 import { flushMemo } from './memo';
-import { attempt, cardsOf, drop, editPerson, loadAll, put, revision, state, toast, update } from './store';
-
-const personFrom = (card: Card): Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'> => ({
-  name: card.data.ja.name || card.data.en.name || companyOf(card) || '氏名なし',
-  kana: card.data.kana,
-  romaji: card.data.en.name,
-  industry: card.data.industry,
-  occupation: card.data.occupation,
-});
+import { attempt, cardsOf, changed, drop, editPerson, loadAll, openCards, put, revision, state, toast, undoing, update } from './store';
 
 const undoFiling = (cardId: string) => async () => {
   const card = state.cards.get(cardId);
@@ -26,11 +19,11 @@ const undoFiling = (cardId: string) => async () => {
   put({ card: r.card });
 };
 
-export async function fileAsNew(card: Card, quiet = false): Promise<boolean> {
-  const r = await attempt(() => api.fileNew(card, crypto.randomUUID(), personFrom(card)));
+export async function fileAsNew(card: Card): Promise<boolean> {
+  const r = await attempt(() => api.fileNew(card, crypto.randomUUID(), personFrom(card.data)));
   if (!r) return false;
   put(r);
-  if (!quiet) toast(`${r.person.name}さんを登録しました`, undoFiling(card.id));
+  toast(`${r.person.name}さんを登録しました`, undoFiling(card.id));
   return true;
 }
 
@@ -58,19 +51,55 @@ export function candidatesFor(card: Card): Candidate[] {
   return list;
 }
 
-/** そのまま登録してよいか。自信のない項目も、同じ人の候補もなく、氏名がある */
-export const isClear = (card: Card): boolean => card.status === 'review' && card.data.unsure.length === 0 && Boolean(card.data.ja.name || card.data.en.name) && candidatesFor(card).length === 0;
+/** 自動では登録できないと、裏側に断られた名刺。本人に任せる */
+const refused = new Set<string>();
+const keyOf = (card: Card) => `${card.id}/${card.version}`;
+/** 本人の承認を待たずに登録してよいか。自信のない項目も、同じ人の候補もない */
+const isClear = (card: Card): boolean => card.status === 'review' && card.unseen && !refused.has(keyOf(card)) && doubtsOf(card.data).length === 0 && candidatesFor(card).length === 0;
+/** 本人の承認を待つ名刺 */
+export const needsApproval = (card: Card): boolean => card.status === 'review' && !isClear(card);
 
-export async function fileAllClear(): Promise<void> {
-  let done = 0;
-  // 1枚登録するたびに候補を調べ直す。同じ人の名刺が続いていれば、2枚目からは確認に回る
-  for (const { id } of [...state.cards.values()].filter(isClear)) {
-    const card = state.cards.get(id);
-    if (!card || !isClear(card)) continue;
-    if (!(await fileAsNew(card, true))) break;
-    done++;
+let filing = false;
+/** 人をまとめる、消す、取り消すなどの途中と、取り消せるあいだは待つ。候補の人が、いま変わっているかもしれない */
+const unsettled = (): boolean => state.phase !== 'ready' || state.joining !== '' || undoing.count > 0 || state.toast?.undo !== undefined;
+const nextClear = (): Card | undefined => (unsettled() ? undefined : openCards().reverse().find(isClear));
+/** 承認のいらない名刺を、名刺の一覧に入れる。fresh は、たったいま全体を読み込んだとき */
+export async function fileClear(fresh = false): Promise<void> {
+  if (filing || !nextClear()) return;
+  filing = true;
+  try {
+    // ほかの端末で登録した人は、読み直すまで分からない。古い一覧のまま、同じ人がいないと決めない
+    if (!fresh) try { await loadAll(); } catch { return; }
+    // 1枚登録するたびに候補を調べ直す。同じ人の名刺が続いていれば、2枚目からは承認を待つ
+    for (let card; (card = nextClear()); ) {
+      try {
+        put(await api.fileAuto(card, crypto.randomUUID()));
+      } catch (error) {
+        if (error instanceof ApiError && (error.code === 'offline' || error.code === 'signed_out')) return; // 次に見に行くときに、もう一度試す
+        refused.add(keyOf(card));
+        await loadAll().catch(() => {});
+        changed();
+      }
+    }
+  } finally {
+    filing = false;
   }
-  if (done) toast(`${done}枚を登録しました`);
+}
+
+/** 自動で登録した、まだ見ていない名刺。新しい順 */
+export const unseenCards = (): Card[] => [...state.cards.values()].filter((c) => c.status === 'filed' && c.unseen).sort((x, y) => y.capturedAt - x.capturedAt);
+/** 見たことにする。送れなくても、次に開いたときにまた並ぶだけなので、知らせない */
+export async function markSeen(ids: string[]): Promise<boolean> {
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100);
+      await api.seen(part);
+      put(...part.flatMap((id) => { const card = state.cards.get(id); return card ? [{ card: { ...card, unseen: false } }] : []; }));
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 名刺の氏名を直したら、人の氏名にも移す。ほかの名刺の氏名で登録されている人（旧姓など）は変えない */
@@ -97,8 +126,8 @@ async function join(person: Person, other: Person): Promise<boolean> {
   const into = state.people.get(person.id), from = state.people.get(other.id);
   const r = into && from && (await attempt(() => api.mergePeople(from, into)));
   if (!r) return false;
+  put({ person: r }, ...cardsOf(other.id).map((c) => ({ card: { ...c, personId: r.id, version: c.version + 1 } })));
   drop(other.id);
-  put({ person: r });
   void loadAll().catch(() => {});
   toast(`${other.name}さんの名刺を、${r.name}さんにまとめました`);
   return true;

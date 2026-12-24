@@ -1,10 +1,11 @@
+import { doubtsOf, personFrom } from '../shared/check';
 import { LIMITS } from '../shared/constants';
 import { emptyCardData, IMAGE_SIDES, type ImageSide } from '../shared/model';
 import type { Env } from './env';
 import { readBody, readJson } from './guard';
 import { HttpError, json, rawJson } from './http';
 import { cleanJpeg } from './jpeg';
-import { cardPatch, fileRequest, mergeRequest, newCardMeta, personPatch, splitRequest, uuid, versionOnly } from './schema';
+import { cardPatch, fileRequest, mergeRequest, newCardMeta, personPatch, seenRequest, splitRequest, uuid, versionOnly } from './schema';
 import { auditIf, conflict, dataText, getCard, getPerson, imageKey, imageKeys, listPage, randomToken } from './store';
 import type { z } from 'zod';
 
@@ -24,6 +25,7 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/cards$/, (c) => page(c, 'cards')],
   ['GET', /^\/api\/open$/, (c) => page(c, 'open')],
   ['POST', /^\/api\/cards$/, createCard],
+  ['POST', /^\/api\/cards\/seen$/, seeCards],
   ['GET', new RegExp(`^/api/cards/${ID}/image/(front|back|front-thumb|back-thumb)$`), getImage],
   ['PATCH', new RegExp(`^/api/cards/${ID}$`), patchCard],
   ['DELETE', new RegExp(`^/api/cards/${ID}$`), trashCard],
@@ -102,10 +104,10 @@ async function createCard(call: Call): Promise<Response> {
   });
   if (at !== bytes.length) throw new HttpError(422, 'invalid');
 
-  const { id, receivedOn } = meta.data, token = randomToken(), hasBack = images.length === 4 ? 1 : 0;
+  const { id, receivedOn, toned } = meta.data, token = randomToken(), hasBack = images.length === 4 ? 1 : 0;
   // 先に行を作り、画像を置き終えてから読み取り待ちにする。途中で止まった分はCronが片付ける
-  const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO cards (id, status, received_on, captured_at, has_back, image_token, data, created_at, updated_at) VALUES (?1, 'uploading', ?2, ?3, ?4, ?5, ?6, ?3, ?3)`)
-    .bind(id, receivedOn, now, hasBack, token, dataText(emptyCardData()))
+  const inserted = await env.DB.prepare(`INSERT OR IGNORE INTO cards (id, status, received_on, captured_at, has_back, image_token, data, created_at, updated_at, toned) VALUES (?1, 'uploading', ?2, ?3, ?4, ?5, ?6, ?3, ?3, ?7)`)
+    .bind(id, receivedOn, now, hasBack, token, dataText(emptyCardData()), Number(toned))
     .run();
   if (!changed(inserted)) {
     // 通信の途切れによる再送。受け取り済みなら、それを返す
@@ -154,7 +156,7 @@ async function retryCard(call: Call): Promise<Response> {
 /** 読み取れなかった名刺を、手で入力できるようにする */
 async function manualCard(call: Call): Promise<Response> {
   const { env, id, now } = call, { version } = await body(call, versionOnly);
-  const result = await env.DB.prepare(`UPDATE cards SET status = 'review', error_code = NULL, updated_at = ?3, version = version + 1 WHERE id = ?1 AND version = ?2 AND status = 'failed' AND deleted_at IS NULL`).bind(id, version, now).run();
+  const result = await env.DB.prepare(`UPDATE cards SET status = 'review', unseen = 0, error_code = NULL, updated_at = ?3, version = version + 1 WHERE id = ?1 AND version = ?2 AND status = 'failed' AND deleted_at IS NULL`).bind(id, version, now).run();
   if (!changed(result)) throw conflict();
   return json(await getCard(env, id));
 }
@@ -164,10 +166,10 @@ async function manualCard(call: Call): Promise<Response> {
 async function patchCard(call: Call): Promise<Response> {
   const { env, id, now } = call, patch = await body(call, cardPatch);
   const result = await env.DB.prepare(
-    `UPDATE cards SET undo = NULL, data = coalesce(?3, data), received_on = iif(?4, ?5, received_on), is_current = coalesce(?6, is_current), updated_at = ?7, version = version + 1
+    `UPDATE cards SET undo = NULL, unseen = 0, data = coalesce(?3, data), received_on = iif(?4, ?5, received_on), is_current = coalesce(?6, is_current), toned = coalesce(?8, toned), updated_at = ?7, version = version + 1
      WHERE id = ?1 AND version = ?2 AND status IN ('review', 'filed') AND deleted_at IS NULL`,
   )
-    .bind(id, patch.version, patch.data ? dataText(patch.data) : null, patch.receivedOn !== undefined ? 1 : 0, patch.receivedOn ?? null, patch.isCurrent === undefined ? null : Number(patch.isCurrent), now)
+    .bind(id, patch.version, patch.data ? dataText(patch.data) : null, patch.receivedOn !== undefined ? 1 : 0, patch.receivedOn ?? null, patch.isCurrent === undefined ? null : Number(patch.isCurrent), now, patch.toned === undefined ? null : Number(patch.toned))
     .run();
   if (!changed(result)) throw conflict();
   return json(await getCard(env, id));
@@ -191,13 +193,14 @@ const marks = (count: number, from: number): string => Array.from({ length: coun
 /** 確認した名刺を、新しい人か、既存の人に登録する */
 async function fileCard(call: Call): Promise<Response> {
   const { env, id, now } = call, req = await body(call, fileRequest), next = req.version + 1;
+  if (req.mode === 'auto') return fileAuto(call, req);
   const pick = `id = ?1 AND version = ?2 AND status = 'review' AND deleted_at IS NULL`;
   let statements: D1PreparedStatement[];
   if (req.mode === 'new') {
     const p = req.person, undo: Undo = { at: now, createdPerson: true, madePast: [] };
     statements = [
       env.DB.prepare(`INSERT INTO people (id, name, kana, romaji, industry, occupation, created_at, updated_at) SELECT ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9 WHERE EXISTS (SELECT 1 FROM cards WHERE ${pick})`).bind(id, req.version, req.personId, p.name, p.kana, p.romaji, p.industry, p.occupation, now),
-      env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', data = ?4, undo = ?5, is_current = 1, updated_at = ?6, version = version + 1 WHERE ${pick}`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), now),
+      env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', unseen = 0, data = ?4, undo = ?5, is_current = 1, updated_at = ?6, version = version + 1 WHERE ${pick}`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), now),
     ];
   } else {
     // 「過去」に変えるのは、この人の、今は「現在」になっている名刺だけ
@@ -208,7 +211,7 @@ async function fileCard(call: Call): Promise<Response> {
     }
     const undo: Undo = { at: now, createdPerson: false, madePast: found.map((c) => [c.id, c.version + 1]) };
     statements = [
-      env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', data = ?4, undo = ?5, is_current = ?6, updated_at = ?7, version = version + 1 WHERE ${pick} AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND deleted_at IS NULL)`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number(req.isCurrent), now),
+      env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', unseen = 0, data = ?4, undo = ?5, is_current = ?6, updated_at = ?7, version = version + 1 WHERE ${pick} AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND deleted_at IS NULL)`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number(req.isCurrent), now),
     ];
     statements.push(
       env.DB.prepare(`UPDATE cards SET is_current = 0, updated_at = ?3, version = version + 1 WHERE person_id = ?2 AND deleted_at IS NULL AND ${LISTED(5)} AND EXISTS (SELECT 1 FROM cards WHERE id = ?1 AND person_id = ?2 AND version = ?4 AND status = 'filed') RETURNING id`).bind(id, req.personId, now, next, JSON.stringify(found.map((c) => [c.id, c.version]))),
@@ -219,6 +222,33 @@ async function fileCard(call: Call): Promise<Response> {
   const results = await transact(env, statements);
   if (!changed(results[req.mode === 'new' ? 1 : 0])) throw conflict();
   return json({ card: await getCard(env, id), person: await getPerson(env, req.personId), madePast: req.mode === 'merge' ? idsOf(results[1]) : [] });
+}
+
+/**
+ * 自信があり、似た人もいない名刺を、本人の確認を待たずに、新しい人として登録する。
+ * 似た人がいるかは画面が調べる。画面が古いときのために、同じ氏名の人がいないことだけは、ここでも確かめる。
+ * 既存の人にまとめることは決してしない。それは本人の承認があるときだけ。
+ */
+const bare = (name: string) => `replace(replace(${name}, ' ', ''), '　', '')`;
+async function fileAuto({ env, id, now }: Call, { version, personId }: { version: number; personId: string }): Promise<Response> {
+  const card = await getCard(env, id);
+  if (card.version !== version || card.status !== 'review' || !card.unseen || doubtsOf(card.data).length) throw conflict();
+  const p = personFrom(card.data), pick = `id = ?1 AND version = ?2 AND status = 'review' AND unseen = 1 AND deleted_at IS NULL`;
+  const results = await transact(env, [
+    env.DB.prepare(`INSERT INTO people (id, name, kana, romaji, industry, occupation, created_at, updated_at) SELECT ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9 WHERE EXISTS (SELECT 1 FROM cards WHERE ${pick}) AND NOT EXISTS (SELECT 1 FROM people WHERE ${bare('name')} = ${bare('?4')} AND deleted_at IS NULL)`).bind(id, version, personId, p.name, p.kana, p.romaji, p.industry, p.occupation, now),
+    // いま作った、まだ名刺のない人にだけ付ける。前からいる人に付くことはない
+    env.DB.prepare(`UPDATE cards SET person_id = ?3, status = 'filed', undo = NULL, is_current = 1, updated_at = ?4, version = version + 1 WHERE ${pick} AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND version = 1 AND created_at = ?4) AND NOT EXISTS (SELECT 1 FROM cards WHERE person_id = ?3)`).bind(id, version, personId, now),
+    auditIf(env, 'card.file.auto', id, now, FILED_NOW, id, personId, version + 1),
+  ]);
+  if (!changed(results[1])) throw conflict();
+  return json({ card: await getCard(env, id), person: await getPerson(env, personId), madePast: [] });
+}
+
+/** 自動で登録した名刺を、見たことにする。何度送っても同じで、ほかの変更とぶつからない */
+async function seeCards(call: Call): Promise<Response> {
+  const { ids } = await body(call, seenRequest);
+  await call.env.DB.prepare(`UPDATE cards SET unseen = 0 WHERE unseen = 1 AND status = 'filed' AND id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).run();
+  return json({ ok: true });
 }
 
 const idsOf = (result: D1Result | undefined): string[] => ((result?.results ?? []) as { id: string }[]).map((r) => r.id);
@@ -262,7 +292,7 @@ async function splitCard(call: Call): Promise<Response> {
   const pick = `id = ?1 AND version = ?2 AND status = 'filed' AND deleted_at IS NULL AND (SELECT count(*) FROM cards AS o WHERE o.person_id = cards.person_id AND o.deleted_at IS NULL) > 1`;
   const results = await transact(env, [
     env.DB.prepare(`INSERT INTO people (id, name, kana, romaji, industry, occupation, created_at, updated_at) SELECT ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9 WHERE EXISTS (SELECT 1 FROM cards WHERE ${pick})`).bind(id, version, personId, p.name, p.kana, p.romaji, p.industry, p.occupation, now),
-    env.DB.prepare(`UPDATE cards SET person_id = ?3, undo = NULL, is_current = 1, updated_at = ?4, version = version + 1 WHERE ${pick}`).bind(id, version, personId, now),
+    env.DB.prepare(`UPDATE cards SET person_id = ?3, undo = NULL, unseen = 0, is_current = 1, updated_at = ?4, version = version + 1 WHERE ${pick}`).bind(id, version, personId, now),
     auditIf(env, 'card.split', id, now, FILED_NOW, id, personId, version + 1),
   ]);
   if (!changed(results[1])) throw conflict();

@@ -14,7 +14,7 @@ const policy = (globalThis as { trustedTypes?: TrustedTypes }).trustedTypes?.cre
   },
 });
 
-type Reply = { id: number; failed?: boolean; quad?: Quad | null; score?: number; full?: Uint8Array<ArrayBuffer>; thumb?: Uint8Array<ArrayBuffer> };
+type Reply = { id: number; failed?: boolean; quad?: Quad | null; score?: number; full?: Uint8Array<ArrayBuffer>; thumb?: Uint8Array<ArrayBuffer>; look?: Uint8Array<ArrayBuffer> | null };
 let worker: Worker | null = null;
 let count = 0;
 const waiting = new Map<number, { done: (r: Reply) => void; fail: () => void }>();
@@ -50,10 +50,13 @@ const ask = (task: Task, patience: number): Promise<Reply> =>
 export interface Cut {
   full: Uint8Array<ArrayBuffer>;
   thumb: Uint8Array<ArrayBuffer>;
+  /** 色味を整えた見本。整える必要がなければ null */
+  look: Uint8Array<ArrayBuffer> | null;
 }
 
 export const cropper = {
   peek: async (image: ImageBitmap) => { const r = await ask({ kind: 'peek', image }, 5000); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
   detect: async (image: ImageBitmap) => { const r = await ask({ kind: 'detect', image }, 20_000); return { quad: r.quad ?? null, score: r.score ?? 0 }; },
-  cut: async (image: ImageBitmap, quad: Quad, turn: number): Promise<Cut> => { const r = await ask({ kind: 'cut', image, quad, turn }, 20_000); return { full: r.full!, thumb: r.thumb! }; },
+  cut: async (image: ImageBitmap, quad: Quad, turn: number): Promise<Cut> => { const r = await ask({ kind: 'cut', image, quad, turn }, 20_000); return { full: r.full!, thumb: r.thumb!, look: r.look ?? null }; },
+  tone: async (image: ImageBitmap): Promise<Uint8Array<ArrayBuffer> | null> => (await ask({ kind: 'tone', image }, 20_000)).look ?? null,
 };

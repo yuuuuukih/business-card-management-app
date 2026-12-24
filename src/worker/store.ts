@@ -5,7 +5,7 @@ import { HttpError } from './http';
 
 // 応答のJSONはSQLiteに組み立てさせる。無料枠のCPU時間（1回10ミリ秒）を使わないため
 const PERSON_JSON = `json_object('id', id, 'name', name, 'kana', kana, 'romaji', romaji, 'industry', industry, 'occupation', occupation, 'memo', memo, 'createdAt', created_at, 'updatedAt', updated_at, 'version', version)`;
-const CARD_JSON = `json_object('id', id, 'personId', person_id, 'status', status, 'error', error_code, 'receivedOn', received_on, 'capturedAt', captured_at, 'isCurrent', json(iif(is_current, 'true', 'false')), 'hasBack', json(iif(has_back, 'true', 'false')), 'data', json(data), 'updatedAt', updated_at, 'version', version)`;
+const CARD_JSON = `json_object('id', id, 'personId', person_id, 'status', status, 'error', error_code, 'receivedOn', received_on, 'capturedAt', captured_at, 'isCurrent', json(iif(is_current, 'true', 'false')), 'hasBack', json(iif(has_back, 'true', 'false')), 'toned', json(iif(toned, 'true', 'false')), 'unseen', json(iif(unseen, 'true', 'false')), 'data', json(data), 'updatedAt', updated_at, 'version', version)`;
 
 const SOURCE = {
   people: `SELECT id, ${PERSON_JSON} AS j FROM people WHERE deleted_at IS NULL`,

@@ -1,6 +1,6 @@
 // 本番と同じ手順で組み立てたWorkerを、手元のシミュレーターで動かす。
 // Accessの公開鍵の配布元と Claude API だけを偽物に差し替え、Worker本体には手を加えない。
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
 import { convertV4MiniflareOptions, Miniflare, Response as MfResponse } from 'miniflare';
 import { unstable_getMiniflareWorkerOptions } from 'wrangler';
@@ -73,7 +73,7 @@ export async function startApp(vars: Record<string, string | undefined> = {}, op
   } as any));
   await mf.ready;
   const DB = await mf.getD1Database('DB');
-  for (const statement of readFileSync('migrations/0001_init.sql', 'utf8').replace(/--.*$/gm, '').split(';')) if (statement.trim()) await DB.prepare(statement).run();
+  for (const statement of readdirSync('migrations').sort().map((f) => readFileSync(`migrations/${f}`, 'utf8')).join('\n').replace(/--.*$/gm, '').split(';')) if (statement.trim()) await DB.prepare(statement).run();
 
   const token: App['token'] = async (over = {}, { key = privateKey, kid = 'key-1', alg = 'RS256', drop = [] } = {}) => {
     const now = Math.floor(Date.now() / 1000);

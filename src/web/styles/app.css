@@ -105,3 +105,8 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .unsaved{text-align:start;display:grid;gap:14px;max-height:52vh;overflow-y:auto;width:100%}.unsaved section{background:var(--pn);border-radius:22px;padding:16px;color:var(--ink)}.unsaved h2{font-size:16px;line-height:1.45}.unsaved section p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;margin:8px 0 12px;-webkit-user-select:text;user-select:text}.unsaved .note{padding:0}
 .tx>.mini{display:flex;flex-wrap:wrap;gap:0 20px}.case .pick{margin-bottom:12px}
 .app:has(>.front>.sheet) .toast{bottom:auto;top:calc(16px + var(--st))}
+
+.cap .o,.cap button{flex:none}.cap{flex-wrap:wrap;justify-content:center;gap:8px 14px}.cap button:disabled{opacity:.5}
+.msg .gl{--g1:rgb(18 13 17/.56);--g2:rgb(18 13 17/.44)}.msg .gd{width:264px}.msg .gd [aria-pressed=true]{color:#fff}.pad.tone{padding-top:14px}
+.auto{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:2px}.auto button{flex:none;min-height:44px;color:var(--tint);font-weight:500;font-size:15px}
+.none.few{padding:26px 30px 6px}.none.few b{font-size:16px;margin:0}

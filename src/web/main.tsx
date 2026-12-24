@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import './styles/ui.css';
 import './styles/app.css';
 import { applyAppearance } from './lib/theme';
+import { fileClear } from './actions';
 import { CapturePage } from './pages/capture';
 import { EditPage } from './pages/edit';
 import { PeoplePage } from './pages/people';
@@ -16,7 +17,7 @@ import { copy, leave, RoundButton, Segments, ToastView, useStack } from './ui/pa
 
 function App() {
   const { phase } = useStore();
-  useEffect(() => { void loadAll().catch(() => {}); return watchReading(); }, []);
+  useEffect(() => { void loadAll().then(() => fileClear(true), () => {}); return watchReading(() => void fileClear()); }, []);
 
   if (phase !== 'ready') {
     return (
@@ -72,7 +73,7 @@ function Main() {
       </div>
       {!capture && (
         <div class="dock">
-          <Segments<Tab> current cls="tabs" label="メイン" value={tab} onChange={go} items={[['people', <><Icon name="card" />名刺</>], ['review', <><Icon name="ok" />確認待ち{waiting > 0 && <span class="badge">{waiting}</span>}</>]]} />
+          <Segments<Tab> current cls="tabs" label="メイン" value={tab} onChange={go} items={[['people', <><Icon name="card" />名刺</>], ['review', <><Icon name="ok" />確認{waiting > 0 && <span class="badge">{waiting}</span>}</>]]} />
           <RoundButton icon="cam" label="名刺を撮影" onClick={() => { if (!leave.ask?.()) update({ capture: true }); }} />
         </div>
       )}

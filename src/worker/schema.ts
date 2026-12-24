@@ -47,11 +47,11 @@ export const dateOnly = z
 export const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 const version = z.int().min(1).max(1_000_000_000);
 
-export const newCardMeta = z.strictObject({ id: uuid, receivedOn: dateOnly });
+export const newCardMeta = z.strictObject({ id: uuid, receivedOn: dateOnly, toned: z.boolean().default(false) });
 
 export const cardPatch = z
-  .strictObject({ version, data: cardData.optional(), receivedOn: dateOnly.optional(), isCurrent: z.boolean().optional() })
-  .refine((v) => v.data !== undefined || v.receivedOn !== undefined || v.isCurrent !== undefined);
+  .strictObject({ version, data: cardData.optional(), receivedOn: dateOnly.optional(), isCurrent: z.boolean().optional(), toned: z.boolean().optional() })
+  .refine((v) => Object.keys(v).length > 1);
 
 const personFields = {
   name: line(LIMITS.name).refine((v) => v.length > 0),
@@ -71,6 +71,8 @@ export const personPatch = z
   .refine((v) => Object.keys(v).length > 1);
 
 export const fileRequest = z.discriminatedUnion('mode', [
+  /** 本人の確認を待たない登録。内容は受け取らず、読み取って保存してあるものを使う */
+  z.strictObject({ mode: z.literal('auto'), version, personId: uuid }),
   z.strictObject({ mode: z.literal('new'), version, personId: uuid, person: z.strictObject(personFields), data: cardData }),
   z.strictObject({
     mode: z.literal('merge'),
@@ -87,3 +89,4 @@ export const splitRequest = z.strictObject({ version, personId: uuid, person: z.
 /** 人どうしをまとめる。into が残る人 */
 export const mergeRequest = z.strictObject({ version, into: uuid, intoVersion: version });
 export const versionOnly = z.strictObject({ version });
+export const seenRequest = z.strictObject({ ids: z.array(uuid).min(1).max(100) });

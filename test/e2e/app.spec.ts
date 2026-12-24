@@ -3,7 +3,7 @@ import { audit, expect, register, seed, settled, test } from './fixtures';
 
 const tab = (name: string) => ({ name: new RegExp(`^${name}[0-9\\s]*$`) });
 
-test('カメラで撮り、確認して登録し、一覧に出るまで', async ({ page, dev }) => {
+test('カメラで撮ると、確認しなくても一覧に入る。確認には、見ても見なくてもよい名刺として並ぶ', async ({ page, dev }) => {
   await expect(page.getByText('まだ名刺がありません')).toBeVisible();
   await page.getByRole('button', { name: '名刺を撮影' }).tap();
   await expect(page.locator('.cv polygon')).toBeVisible({ timeout: 10_000 }); // 枠が出る
@@ -13,12 +13,10 @@ test('カメラで撮り、確認して登録し、一覧に出るまで', async
   await page.getByRole('button', { name: '裏はなし' }).tap();
   await expect(page.getByText('読み取りを始めました')).toBeVisible();
   await page.getByRole('button', { name: /^完了/ }).tap();
-  await expect(page.getByRole('heading', { name: '確認待ち' })).toBeVisible();
-  await page.getByRole('button', { name: /髙橋 健太郎/ }).tap();
-  await settled(page);
+  await expect(page.getByRole('heading', { name: '確認', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '自動で登録した名刺' })).toBeVisible({ timeout: 12_000 });
+  await expect(page.locator('.badge')).toHaveCount(0); // 見なくてもよいので、数を出さない
   await audit(page, '.layer[data-at=top]');
-  await page.getByRole('button', { name: '新しい人として登録' }).tap();
-  await expect(page.getByText('髙橋 健太郎さんを登録しました')).toBeVisible();
   await page.getByRole('button', tab('名刺')).tap();
   await expect(page.locator('#list').getByRole('button', { name: /髙橋 健太郎/ })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__camera)).toBe(0); // カメラは止まっている
@@ -35,7 +33,7 @@ test('両面を続けて撮る。過去分モードでは、もらった日が�
     await page.getByRole('button', { name: 'シャッター' }).tap();
     await expect(page.getByText('切り抜きました')).toBeHidden();
   }
-  await expect.poll(async () => (await dev.app.db("SELECT count(*) AS n FROM cards WHERE has_back = 1 AND received_on IS NULL AND status = 'review'"))[0].n).toBe(2);
+  await expect.poll(async () => (await dev.app.db("SELECT count(*) AS n FROM cards WHERE has_back = 1 AND received_on IS NULL AND status IN ('review', 'filed')"))[0].n).toBe(2);
 });
 
 test('写真から読み込む。見つからなければ、四隅を指で合わせる', async ({ page, dev }) => {
@@ -69,16 +67,16 @@ test('昇進した人の名刺をまとめ、取り消し、もう一度まと�
   const [a] = await seed(dev, 2, ['2024-06-05', '2026-11-18']);
   await register(dev, [a!]);
   await page.reload();
-  await page.getByRole('button', tab('確認待ち')).tap();
+  await page.getByRole('button', tab('確認')).tap();
   await expect(page.getByRole('heading', { name: '髙橋 健太郎さんと同じ人ですか？' })).toBeVisible();
   await audit(page, '.layer[data-at=top]');
   await page.getByRole('button', { name: '同じ人。役職が変わった' }).tap();
-  await expect(page.getByText('承認')).toBeVisible();
+  await expect(page.getByText('承認', { exact: true })).toBeVisible();
   await expect(page.getByText('髙橋 健太郎さんにまとめました')).toBeVisible();
   await page.getByRole('button', { name: '元に戻す' }).tap();
   await expect(page.getByRole('button', { name: '同じ人。役職が変わった' })).toBeVisible();
   await page.getByRole('button', { name: '同じ人。役職が変わった' }).tap();
-  await expect(page.getByText('すべて確認しました')).toBeVisible();
+  await expect(page.getByText('承認が必要な名刺はありません')).toBeVisible();
   await page.getByRole('button', tab('名刺')).tap();
   await page.locator('#list').getByRole('button', { name: /髙橋 健太郎/ }).tap();
   await settled(page);
@@ -253,12 +251,12 @@ test.describe('攻撃', () => {
   test('細工した名刺は、どの画面でもただの文字として出る', async ({ page, dev }) => {
     await seed(dev, 1);
     await page.reload();
-    await page.getByRole('button', tab('確認待ち')).tap();
+    await page.getByRole('button', tab('確認')).tap();
     await expect(page.locator('.row b')).toContainText('<img src=x');
     await page.locator('.row').first().tap();
     await settled(page);
     await expect(page.getByLabel('氏名', { exact: true })).toHaveValue(evil);
-    await page.getByRole('button', { name: '新しい人として登録' }).tap();
+    await page.getByRole('button', { name: 'この内容で登録' }).tap();
     await page.getByRole('button', tab('名刺')).tap();
     await expect(page.locator('#list .row b')).toContainText('<script>');
     await page.locator('#list .row').first().tap();
@@ -320,11 +318,11 @@ test('読み取りに失敗した名刺は、理由が出て、やり直せる',
   const { body } = await dev.app.upload({ images: dev.photos[0]! });
   await dev.app.settle(body.id, 'failed');
   await page.reload();
-  await page.getByRole('button', tab('確認待ち')).tap();
+  await page.getByRole('button', tab('確認')).tap();
   await expect(page.getByText('Claude APIのキーが正しくありません')).toBeVisible();
   dev.app.ai.reply = () => ({ json: dev.message() });
   await page.getByRole('button', { name: 'もう一度' }).tap();
-  await expect(page.getByText('読み取りに自信あり')).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole('heading', { name: '自動で登録した名刺' })).toBeVisible({ timeout: 12_000 });
 });
 
 test('送信に失敗した名刺は、手元に残り、送り直せる', async ({ page, dev }) => {
@@ -341,15 +339,43 @@ test('送信に失敗した名刺は、手元に残り、送り直せる', async
   expect((await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(1);
 });
 
-test('自信のある名刺を、まとめて登録する。同じ人の名刺は確認に残す', async ({ page, dev }) => {
+test('承認を待つのは、同じ人かもしれない名刺と、読み取りに自信のない名刺だけ', async ({ page, dev }) => {
   await seed(dev, 8);
   await page.reload();
-  await page.getByRole('button', tab('確認待ち')).tap();
-  await page.getByRole('button', { name: /をまとめて登録$/ }).tap();
-  await expect(page.getByText(/枚を登録しました/)).toBeVisible({ timeout: 15_000 });
-  const people = (await dev.app.db('SELECT name FROM people')).map((r) => r.name as string);
-  expect(people.filter((n) => /[高髙]橋/.test(n)).length).toBe(1);
-  expect(people).not.toContain('松本 恵'); // 自信のない項目がある
-  await expect(page.getByText(/さんと同じ人ですか/).first()).toBeVisible();
+  const people = async () => (await dev.app.db('SELECT name FROM people')).map((r) => r.name as string).sort();
+  // 高橋さんの2枚目と3枚目は同じ人の候補、松本さんは役職に自信がない。よみの推測だけなら待たない
+  await expect.poll(people, { timeout: 12_000 }).toEqual(['Emily Carter', '佐伯 美月', '森 あかね', '西村 智子', '髙橋 健太郎'].sort());
+  await expect(page.locator('#list .row')).toHaveCount(5); // 確認の画面を開かなくても、一覧にある
+  await expect(page.locator('.badge')).toHaveText('3');
+  await page.getByRole('button', tab('確認')).tap();
+  await expect(page.getByText(/さんと同じ人ですか/)).toHaveCount(2);
+  await expect(page.getByText('役職を確かめてください')).toBeVisible();
+  await expect(page.locator('main .lst .row')).toHaveCount(5);
   await audit(page, '.layer[data-at=top]');
+
+  // 自信のない名刺は、直すまで一覧に入らない
+  await page.getByRole('button', { name: /松本 恵/ }).tap();
+  await settled(page);
+  await expect(page.getByText('役職　読み取りに自信がありません')).toBeVisible();
+  await expect(page.getByText('ふりがな　推測したよみです')).toBeVisible();
+  await audit(page, '.layer[data-at=top]');
+  await page.getByRole('button', { name: 'この内容で登録' }).tap();
+  await expect.poll(people).toContain('松本 恵');
+  await settled(page);
+
+  // 開いた名刺は見たことになる。残りはまとめて片付けられる
+  await page.locator('main .lst .row').filter({ hasText: '佐伯 美月' }).tap();
+  await settled(page);
+  await expect(page.getByText('自動で登録しました')).toBeVisible();
+  await audit(page, '.layer[data-at=top]');
+  await page.getByRole('button', { name: '一覧へ戻る' }).tap();
+  await settled(page);
+  await expect(page.locator('main .lst .row')).toHaveCount(4);
+  await page.getByRole('button', { name: 'すべて確認済みに' }).tap();
+  await expect(page.getByRole('heading', { name: '自動で登録した名刺' })).toBeHidden();
+  await expect(page.getByText(/さんと同じ人ですか/)).toHaveCount(2); // 承認が必要なものは残る
+  await page.reload();
+  await page.getByRole('button', tab('確認')).tap();
+  await expect(page.getByText(/さんと同じ人ですか/).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: '自動で登録した名刺' })).toBeHidden();
 });

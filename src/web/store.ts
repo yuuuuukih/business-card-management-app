@@ -17,6 +17,7 @@ export interface Upload {
   id: string;
   receivedOn: string | null;
   images: Uint8Array[];
+  toned: boolean;
   preview: string;
   failed: boolean;
 }
@@ -27,12 +28,15 @@ export interface Prefs {
   /** グループを、はじめから開いておくか。「すべて開く・閉じる」で変わる */
   opened: Record<Group, boolean>;
   mode: 'now' | 'old';
+  /** 撮った名刺の色味を整えるか。最後に選んだほうを覚えておく */
+  tone: boolean;
 }
 const PREFS: Prefs = {
   group: 'm',
   order: { row: 'name', co: 'name', dep: 'name', m: 'new', none: 'name' },
   opened: { row: true, co: false, dep: false, m: true, none: true },
   mode: 'now',
+  tone: true,
 };
 
 /** 覚えていた設定を確かめる。知らない値が混ざっていても、開けなくなることのないように */
@@ -44,7 +48,7 @@ function loadList(): Prefs {
     if (has(ORDERS, o)) order[g] = o;
     if (typeof p === 'boolean') opened[g] = p;
   }
-  return { group: has(GROUPS, saved['group']) ? saved['group'] : PREFS.group, order, opened, mode: saved['mode'] === 'old' ? 'old' : 'now' };
+  return { group: has(GROUPS, saved['group']) ? saved['group'] : PREFS.group, order, opened, mode: saved['mode'] === 'old' ? 'old' : 'now', tone: saved['tone'] !== false };
 }
 
 export interface Toast {
@@ -110,6 +114,9 @@ export function setLook(patch: Partial<Appearance>): void {
   applyAppearance(state.look);
   changed();
 }
+
+/** 取り消しの途中。終わるまで、自動の登録を待たせる */
+export const undoing = { count: 0 };
 
 let toastTimer = 0;
 export function toast(text: string, undo?: Toast['undo']): void {
@@ -221,7 +228,7 @@ export async function sendUpload(upload: Upload): Promise<void> {
   changed();
   for (let tries = 1; ; tries++) {
     try {
-      const card = await api.upload(upload.id, upload.receivedOn, upload.images);
+      const card = await api.upload(upload.id, upload.receivedOn, upload.toned, upload.images);
       URL.revokeObjectURL(upload.preview);
       state.uploads = state.uploads.filter((u) => u !== upload);
       put({ card });
@@ -238,8 +245,8 @@ export async function sendUpload(upload: Upload): Promise<void> {
   }
 }
 
-/** 読み取り中の名刺があるあいだ、結果を見に行く */
-export function watchReading(): () => void {
+/** 読み取り中の名刺があるあいだ、結果を見に行く。見に行くたびに each を呼ぶ */
+export function watchReading(each: () => void): () => void {
   let timer = 0, wait = 3000;
   const look = async () => {
     const busy = openCards().some((c) => c.status === 'queued' || c.status === 'reading');
@@ -258,10 +265,14 @@ export function watchReading(): () => void {
         }
         wait = news ? 3000 : Math.min(wait + 1000, 10_000);
         if (news) changed();
+        // 手元にはあるのに返ってこない名刺は、ほかの画面で登録されたか、消されている
+        const here = new Set(fresh.map((c) => c.id));
+        if (openCards().some((c) => !here.has(c.id) && (touched.get(c.id) ?? 0) <= start)) await loadAll();
       } catch {
         wait = 10_000;
       }
     } else wait = 3000;
+    if (document.visibilityState === 'visible') each();
     timer = window.setTimeout(look, wait);
   };
   timer = window.setTimeout(look, wait);

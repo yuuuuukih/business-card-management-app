@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { findCandidates, indexPeople } from '../src/shared/match';
 import type { Card, CardData, Person } from '../src/shared/model';
+import { doubtsOf, guessesOf, isOddPhone, oddities } from '../src/shared/check';
+import { applyTone, castOf } from '../src/web/lib/tone';
 import { cleanLine, compareReading, fold, isEmail, kanaToRomaji, looseRomaji, safeUrl, shortCompany, telDigits } from '../src/shared/text';
 import { aiCard } from './harness';
 
-const card = (over: Partial<CardData> = {}, id = 'c'): Card => ({ id, personId: null, status: 'review', error: null, receivedOn: null, capturedAt: 0, isCurrent: true, hasBack: false, data: aiCard(over), updatedAt: 0, version: 1 });
+const card = (over: Partial<CardData> = {}, id = 'c'): Card => ({ id, personId: null, status: 'review', error: null, receivedOn: null, capturedAt: 0, isCurrent: true, hasBack: false, toned: false, unseen: true, data: aiCard(over), updatedAt: 0, version: 1 });
 const who = (name: string, over: Partial<Person> = {}): Person => ({ id: 'p', name, kana: '', romaji: '', industry: 'IT', occupation: '営業', memo: '', createdAt: 0, updatedAt: 0, version: 1, ...over });
 const side = (name: string, company = '別の会社') => ({ name, company, department: [], title: '', address: '' });
 const quiet = { emails: [], phones: [], en: side('', '') };
@@ -40,6 +42,12 @@ describe('同じ人かもしれない名刺を見つける', () => {
     const tel = (kind: '代表' | 'その他' | 'FAX', value: string) => [{ kind, value }];
     assert.equal(match({ ja: side('新姓 花子'), phones: tel('その他', '090-0000-0001') }, { ja: side('旧姓 花子'), phones: tel('代表', '09000000001') })?.phone, 'same');
     assert.equal(match({ ja: side('甲 一'), phones: tel('FAX', '090-0000-0001') }, { ja: side('乙 二'), phones: tel('FAX', '09000000001') }), undefined);
+  });
+  test('部署で共有する直通の番号だけでは、氏名の違う人を同じ人と見なさない', () => {
+    const direct = [{ kind: '直通' as const, value: '03-0000-0009' }];
+    assert.equal(match({ ja: side('甲 一', '同じ会社'), phones: direct }, { ja: side('乙 二', '同じ会社'), phones: direct }), undefined);
+    assert.equal(match({ ja: side(''), en: side('Hajime Kou'), phones: direct }, { ja: side('甲 一', '同じ会社'), phones: direct })?.phone, 'same', '英語だけの名刺とは氏名を比べられないので、確かめてもらう');
+    assert.equal(match({ ja: side('甲 一'), phones: direct }, { ja: side('甲 一'), phones: direct })?.phone, 'same');
   });
   test('同じ氏名の人が何人いても、すべて候補に出す', () => {
     const people = [who('佐藤 健', { id: 'a' }), who('佐藤 健', { id: 'b' }), who('別 人', { id: 'c' })];
@@ -96,4 +104,58 @@ describe('文字の扱い', () => {
     for (const v of ['a'.repeat(200_000), 'a.'.repeat(100_000) + '@', ' '.repeat(200_000), '('.repeat(200_000)]) { isEmail(v); safeUrl(v); cleanLine(v, 100); shortCompany(v); fold(v); }
     assert.ok(performance.now() - t < 1500);
   });
+});
+
+describe('承認が必要な名刺を見分ける', () => {
+  test('文字に自信がなければ待つ。よみの推測だけなら待たない', () => {
+    assert.deepEqual(doubtsOf(aiCard({ unsure: ['kana', 'companyKana'] })), []);
+    assert.deepEqual(guessesOf(aiCard({ unsure: ['kana', 'title'] })), ['kana']);
+    assert.deepEqual(doubtsOf(aiCard({ unsure: ['kana', 'title', 'phones'] })), ['title', 'phones']);
+    assert.deepEqual(doubtsOf(aiCard({ ja: side('') })), ['name']);
+    assert.deepEqual(doubtsOf(aiCard({ ja: side(''), en: side('Emily Carter') })), []);
+  });
+  test('桁の合わない電話番号を見つける', () => {
+    for (const ok of ['03-1234-5678', '090-1234-5678', '0120-123-456', '0800-123-4567', '0570-012-345', '050-1234-5678', '+81 3-1234-5678', '+81 (0)90-1234-5678', '+81-03-1234-5678', '+1 212-555-0100', '03-1234-5678（内線 123）', '内線 123', '０３－１２３４－５６７８']) assert.equal(isOddPhone(ok), false, ok);
+    for (const odd of ['03-1234-567', '03-1234-56789', '090-1234-567', '080-123-4567', '+81 3-1234-567', '12-34', '03-1234-5678 / 5679']) assert.equal(isOddPhone(odd), true, odd);
+  });
+  test('無害化で落ちたもの、氏名しかないものを見つける', () => {
+    const data = aiCard();
+    assert.deepEqual(oddities(data, data), []);
+    assert.deepEqual(oddities({ ...data, emails: [...data.emails, 'ta ro@example'] }, data), ['emails']);
+    assert.deepEqual(oddities({ ...data, urls: ['example,co.jp'] }, { ...data, urls: [] }), ['urls']);
+    assert.deepEqual(oddities({ ...data, phones: [{ kind: '代表', value: 'O3' }, ...data.phones] }, data), ['phones']);
+    const bare = aiCard({ ja: side('甲 一', ''), phones: [], emails: [] });
+    assert.deepEqual(oddities(bare, bare), ['company']);
+  });
+});
+
+describe('色味を整える', () => {
+  type Rgb = [number, number, number];
+  /** 紙の上に、文字と模様が2割ある名刺 */
+  const paint = (paper: Rgb, ink: Rgb = [40, 36, 38], logo: Rgb = [30, 95, 140]): Uint8ClampedArray => {
+    const out = new Uint8ClampedArray(180 * 109 * 4);
+    for (let i = 0; i < out.length / 4; i++) { const c = i % 10 === 0 ? ink : i % 10 === 5 ? logo : paper, n = ((i * 7919) % 7) - 3; out.set([c[0] + n, c[1] + n, c[2] + n, 255], i * 4); }
+    return out;
+  };
+  const spread = (px: Uint8ClampedArray, i = 1) => Math.max(...px.slice(i * 4, i * 4 + 3)) - Math.min(...px.slice(i * 4, i * 4 + 3));
+  test('暖色の光で偏った白い紙は、ほぼ白に戻る', () => {
+    for (const paper of [[235, 200, 150], [230, 210, 170], [222, 196, 160], [250, 226, 190]] as Rgb[]) {
+      const px = paint(paper), gains = castOf(px);
+      assert.ok(gains, String(paper));
+      assert.ok(gains.every((g) => g >= 1));
+      applyTone(px, gains);
+      assert.ok(spread(px) < 22, `${paper} → ${px.slice(4, 7)}`);
+      assert.ok(Math.max(...px.slice(4, 7)) >= Math.max(...paper) - 4, '暗くならない');
+      assert.ok((castOf(px) ?? [1]).every((g) => g < 1.2), '行き過ぎず、残りの偏りはわずか');
+    }
+  });
+  test('青みがかった日陰の写真も戻る', () => { const px = paint([208, 214, 226]), gains = castOf(px); assert.ok(gains); applyTone(px, gains); assert.ok(spread(px) < 12); });
+  test('白い紙、濃い色の紙、黒い名刺、模様だけの画像は変えない', () => {
+    for (const paper of [[246, 246, 244], [255, 255, 255], [226, 224, 219], [255, 230, 90], [250, 190, 205], [190, 225, 195], [175, 205, 245], [200, 40, 40], [28, 26, 30], [240, 150, 60]] as Rgb[]) assert.equal(castOf(paint(paper)), null, String(paper));
+    let seed = 1;
+    const mixed = new Uint8ClampedArray(180 * 109 * 4).map((_, i) => { seed = (seed * 48271) % 2147483647; return i % 4 === 3 ? 255 : seed % 256; });
+    assert.equal(castOf(mixed), null);
+    assert.equal(castOf(new Uint8ClampedArray(0)), null);
+  });
+  test('白く飛んだところに、色を付けない', () => { const px = paint([235, 200, 150]); px.set([255, 255, 255], 0); applyTone(px, castOf(px)!); assert.deepEqual([...px.slice(0, 3)], [255, 255, 255]); });
 });

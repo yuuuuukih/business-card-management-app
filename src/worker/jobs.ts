@@ -55,7 +55,7 @@ export async function readOne(env: Env, id: string, now: number): Promise<boolea
     const { data, inputTokens, outputTokens } = await readCard(env.ANTHROPIC_API_KEY, await front.arrayBuffer(), back ? await back.arrayBuffer() : null);
     await env.DB.batch([
       // 読んでいる間に消された、やり直された名刺には書き込まない
-      env.DB.prepare(`UPDATE cards SET status = 'review', data = ?3, error_code = NULL, lease_id = NULL, lease_until = NULL, updated_at = ?4, version = version + 1 WHERE id = ?1 AND lease_id = ?2 AND status = 'reading' AND deleted_at IS NULL`).bind(id, lease, dataText(data), Date.now()),
+      env.DB.prepare(`UPDATE cards SET status = 'review', unseen = 1, data = ?3, error_code = NULL, lease_id = NULL, lease_until = NULL, updated_at = ?4, version = version + 1 WHERE id = ?1 AND lease_id = ?2 AND status = 'reading' AND deleted_at IS NULL`).bind(id, lease, dataText(data), Date.now()),
       env.DB.prepare(`UPDATE usage_daily SET input_tokens = input_tokens + ?2, output_tokens = output_tokens + ?3 WHERE day = ?1`).bind(day, inputTokens, outputTokens),
     ]);
     return false;

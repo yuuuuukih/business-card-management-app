@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { INDUSTRIES, LIMITS, OCCUPATIONS, SENIORITIES } from '../../shared/constants';
 import type { Card, Person } from '../../shared/model';
 import { compareReading, fold, shortCompany } from '../../shared/text';
-import { joinPeople, removeCard, removePerson } from '../actions';
+import { guessesOf } from '../../shared/check';
+import { joinPeople, markSeen, removeCard, removePerson } from '../actions';
 import { api } from '../lib/api';
 import { mailLink, mapLink, telLink, webLink } from '../lib/links';
 import { companyOf, currentCards, dayText, hitOf, nameOf, roleOf, titleOf, wordsOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
 import { attempt, cardsOf, editPerson, put, state, toast, update } from '../store';
-import { CardFace, hueOf, PersonRow } from '../ui/cards';
+import { CardFace, hueOf, PersonRow, ToneButton } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, Confirm, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 
@@ -61,10 +62,14 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
   const person = state.people.get(id), cards = cardsOf(id);
   const [chosen, setChosen] = useState(cardId), [lang, setLang] = useState<'ja' | 'en'>('ja'), [flipped, setFlipped] = useState(false);
   const [menu, setMenu] = useState(false), [sheet, setSheet] = useState<'tags' | 'date' | 'tel' | 'mail' | 'map' | null>(null), [ask, setAsk] = useState(false), [joining, setJoining] = useState(false), [other, setOther] = useState<Person | null>(null), [scrolled, setScrolled] = useState(false);
+  // 自動で登録した名刺は、ここで開いたら見たことにする。開いているあいだは知らせを残す
+  const [fresh] = useState(() => cards.filter((c) => c.unseen).map((c) => c.id));
+  useEffect(() => { if (fresh.length) void markSeen(fresh); }, []);
   useEffect(() => { if (!person) back(); }, [!person]);
   if (!person) return null;
   const card = cards.find((c) => c.id === chosen) ?? cards[0];
 
+  const fix = (c: Card) => update({ pages: [...state.pages, { kind: 'edit', cardId: c.id }] });
   const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
   const patchCard = async (c: Card, patch: Parameters<typeof api.patchCard>[1]) => { const r = await attempt(() => api.patchCard(c, patch)); if (r) put({ card: r }); return r; };
   const patchPerson = (patch: Parameters<typeof editPerson>[1]) => attempt(() => editPerson(id, patch));
@@ -88,7 +93,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
       <>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
           <div class={`big ${flipped ? 'flip' : ''}`} key={`${card.id}${flipped}`}><CardFace card={card} side={flipped ? 'back' : 'front'} full /></div>
-          <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}</div>
+          <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /></div>
         </div>
         {cards.length > 1 && (
           <>
@@ -108,6 +113,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
         <div class="act">{quick('tel', '電話', tels)}{quick('mail', 'メール', mails)}{quick('map', '地図', maps)}</div>
         <Heading side={hasJa && hasEn ? <Segments items={[['ja', '日本語'], ['en', 'English']] as const} value={showEn ? 'en' : 'ja'} onChange={(v) => { setLang(v); if (card.hasBack) setFlipped(v === 'en'); }} label="言語" /> : undefined}>名刺の情報</Heading>
         <div class="pnl">
+          {fresh.includes(card.id) && <div class="past auto"><p>自動で登録しました{guessesOf(card.data).includes('kana') && '。ふりがなは推測です'}</p><button type="button" onClick={() => fix(card)}>直す</button></div>}
           {!card.isCurrent && <p class="past">過去の名刺の情報です</p>}
           {side.company && <Line label="会社" value={side.company} />}
           {side.department.length > 0 && <Line label="部署" value={side.department.join(' ')} />}
@@ -155,7 +161,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
       <div class="top"><RoundButton icon="back" label="一覧へ戻る" onClick={back} /><div class="r vb"><RoundButton icon="more" label="その他の操作" onClick={() => setMenu(true)} /></div></div>
       <Menu open={menu} onClose={() => setMenu(false)} items={[
         ...(card ? [
-          { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => update({ pages: [...state.pages, { kind: 'edit', cardId: card.id }] }) },
+          { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => fix(card) },
           // 改姓などで、名刺と人の氏名が違うとき
           ...(nameOf(card) && fold(nameOf(card)) !== fold(person.name) && fold(nameOf(card)) !== fold(person.romaji) ? [{ text: `氏名を「${nameOf(card)}」にする`, icon: 'pen' as const, onSelect: () => void patchPerson({ name: nameOf(card), ...(card.data.kana && { kana: card.data.kana }), ...(card.data.en.name && { romaji: card.data.en.name }) }) }] : []),
           { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, { isCurrent: !card.isCurrent }) },

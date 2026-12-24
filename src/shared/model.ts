@@ -42,6 +42,10 @@ export interface Card {
   capturedAt: number;
   isCurrent: boolean;
   hasBack: boolean;
+  /** 照明による色の偏りを、表示するときに補正する */
+  toned: boolean;
+  /** 本人がまだ見ていない */
+  unseen: boolean;
   data: CardData;
   updatedAt: number;
   version: number;

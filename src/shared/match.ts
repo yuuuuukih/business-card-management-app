@@ -95,9 +95,9 @@ export function indexPeople(people: Iterable<Person>, cardsOf: (personId: string
 /** 同じ人かもしれない登録済みの人を、確からしい順に返す。まとめるかどうかは本人が決める */
 export function findCandidates(card: Card, index: PeopleIndex): Candidate[] {
   const mine = keysOf(card.data), scores = new Map<Person, { name: boolean; email: boolean; phone: boolean }>();
-  const look = (kind: (typeof KINDS)[number], values: Set<string>, sign: 'name' | 'email' | 'phone', only?: (person: Person) => boolean) => {
+  const look = (kind: (typeof KINDS)[number], values: Set<string>, sign: 'name' | 'email' | 'phone', only?: (person: Person, value: string) => boolean) => {
     for (const value of values) for (const person of index.get(`${kind}:${value}`) ?? []) {
-      if (only && !only(person)) continue;
+      if (only && !only(person, value)) continue;
       const s = scores.get(person) ?? { name: false, email: false, phone: false };
       s[sign] = true;
       scores.set(person, s);
@@ -109,7 +109,9 @@ export function findCandidates(card: Card, index: PeopleIndex): Candidate[] {
   if (!mine.names.size) look('reading', mine.romaji, 'name');
   look('romaji', mine.reading, 'name', (person) => index.cardsOf(person.id).every((c) => !keysOf(c.data).names.size));
   look('emails', mine.emails, 'email');
-  look('phones', mine.phones, 'phone');
+  // 直通の番号は、部署で共有していることがある。氏名が両方にあって違うなら、携帯のときだけ手がかりにする
+  const known = (person: Person) => index.cardsOf(person.id).some((c) => keysOf(c.data).names.size);
+  look('phones', mine.phones, 'phone', (person, value) => MOBILE.test(value) || scores.get(person)?.name === true || !mine.names.size || !known(person));
 
   return [...scores].map(([person, { name, email, phone }]) => {
     const theirs = index.cardsOf(person.id).map((c) => keysOf(c.data));

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Card, Person } from '../src/shared/model';
+import { encodeUpload } from '../src/shared/upload';
 import { aiCard, aiMessage, jpeg, startApp, type App } from './harness';
 
 let app: App;
@@ -64,6 +65,71 @@ describe('登録と読み取り', () => {
     }
     assert.equal((await app.fetch(`/api/cards/${(await review()).id}/image/back`)).status, 404);
   });
+});
+
+describe('本人の確認を待たない登録', () => {
+  let n = 0;
+  /** 毎回ちがう氏名の名刺を、読み取り終わりまで進める */
+  const fresh = async (over = {}, name = `自動 ${++n}号`): Promise<Card> => { app.ai.reply = () => ({ json: aiMessage(aiCard({ ja: { ...aiCard().ja, name }, ...over })) }); try { return await review(); } finally { app.ai.reply = () => ({ json: aiMessage(aiCard()) }); } };
+  const auto = (card: Card, over = {}) => app.call('POST', `/api/cards/${card.id}/file`, { mode: 'auto', version: card.version, personId: crypto.randomUUID(), ...over });
+  test('自信のある名刺は、保存してある内容のまま新しい人になり、まだ見ていない印が残る', async () => {
+    const c = await fresh({ unsure: ['kana'] });
+    assert.equal(c.unseen, true);
+    const res = await auto(c);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual([res.body.card.status, res.body.card.unseen, res.body.card.personId, res.body.person.name, res.body.person.kana], ['filed', true, res.body.person.id, c.data.ja.name, 'みほん いちろう']);
+    assert.deepEqual(res.body.card.data, c.data);
+    assert.equal((await app.db("SELECT count(*) AS n FROM audit WHERE action = 'card.file.auto' AND target = ?", c.id))[0].n, 1);
+    assert.equal((await auto(c)).status, 409, '2度目は通らない');
+  });
+  test('自信のない名刺、本人が触った名刺、手で入力する名刺は、自動では登録できない', async () => {
+    const doubt = await fresh({ unsure: ['title'] }), odd = await fresh({ phones: [{ kind: '代表', value: '03-1234-567' }] }), nameless = await fresh({}, ''), touched = await fresh(), back = await fresh();
+    assert.deepEqual(odd.data.unsure, ['phones']);
+    const saved = (await app.call('PATCH', `/api/cards/${touched.id}`, { version: touched.version, receivedOn: '2026-01-02' })).body as Card;
+    const filed = await fileNew(back, '戻す 人'), undone = (await app.call('POST', `/api/cards/${back.id}/unfile`, { version: filed.card.version })).body.card as Card;
+    const before = await snapshot();
+    for (const c of [doubt, odd, nameless, saved, undone]) assert.equal((await auto(c)).status, 409);
+    assert.equal(await snapshot(), before);
+  });
+  test('同じ氏名の人がもういれば、画面が古くても登録しない。既存の人に付けることもできない', async () => {
+    const a = await fresh({}, '同姓 同名'), b = await fresh({}, '同姓　同名'), { person: p } = (await auto(a)).body;
+    const before = await snapshot();
+    assert.equal((await auto(b)).status, 409);
+    assert.equal((await auto(b, { personId: p.id })).status, 409);
+    assert.equal((await auto(await fresh(), { personId: p.id })).status, 409);
+    assert.equal(await snapshot().then((s) => JSON.parse(s)[1].length), JSON.parse(before)[1].length);
+    assert.equal((await app.db('SELECT count(*) AS n FROM cards WHERE person_id = ?', p.id))[0].n, 1);
+  });
+  test('同じ氏名の2枚を同時に登録しても、人は1人だけ', async () => {
+    const [a, b] = [await fresh({}, '同時 太郎'), await fresh({}, '同時 太郎')];
+    assert.deepEqual((await Promise.all([auto(a), auto(b)])).map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await app.db("SELECT count(*) AS n FROM people WHERE name = '同時 太郎'"))[0].n, 1);
+  });
+  test('余計な内容を付けた要求は断る', async () => {
+    const c = await fresh();
+    for (const over of [{ data: c.data }, { person: person() }, { personId: 'x' }, { version: 0 }]) assert.equal((await auto(c, over)).status, 422, JSON.stringify(over).slice(0, 40));
+  });
+  test('見たことにすると印が消え、番号は変わらない。確認待ちの名刺には効かない', async () => {
+    const [a, b] = [(await auto(await fresh())).body.card as Card, await fresh()], seen = (ids: unknown) => app.call('POST', '/api/cards/seen', { ids });
+    assert.equal((await seen([a.id, b.id, crypto.randomUUID()])).status, 200);
+    assert.deepEqual([(await row(a.id)).unseen, (await row(a.id)).version, (await row(b.id)).unseen], [0, a.version, 1]);
+    for (const bad of [[], 'x', ['x'], Array.from({ length: 101 }, () => crypto.randomUUID())]) assert.equal((await seen(bad)).status, 422);
+  });
+  test('本人が直すと、見たことになる', async () => {
+    const a = (await auto(await fresh())).body.card as Card;
+    assert.equal((await app.call('PATCH', `/api/cards/${a.id}`, { version: a.version, isCurrent: false })).body.unseen, false);
+  });
+});
+
+test('色味の補正は印だけを変え、画像には触れない', async () => {
+  const id = crypto.randomUUID(), up = await app.fetch('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: encodeUpload({ id, receivedOn: null, toned: true }, [jpeg(), jpeg({ width: 320, height: 193 })]) as any });
+  assert.equal(((await up.json()) as Card).toned, true);
+  const c = await app.settle(id), bytes = async () => Buffer.from(await (await app.fetch(`/api/cards/${id}/image/front`)).arrayBuffer()).toString('base64'), before = await bytes();
+  const off = (await app.call('PATCH', `/api/cards/${id}`, { version: c.version, toned: false })).body as Card;
+  assert.deepEqual([off.toned, off.data], [false, c.data]);
+  assert.equal(await bytes(), before);
+  assert.equal((await app.call('PATCH', `/api/cards/${id}`, { version: off.version, toned: 1 })).status, 422);
+  assert.equal((await review()).toned, false, '送らなければ補正しない');
 });
 
 describe('同じ人にまとめる', () => {

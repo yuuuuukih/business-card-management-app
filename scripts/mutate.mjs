@@ -20,7 +20,7 @@ const M = [
   ['access', 'src/worker/guard.ts', "if (request.headers.get('Origin') !== url.origin)", 'if (false)'],
   ['access', 'src/worker/guard.ts', 'if (request.headers.get(CLIENT_HEADER) !== CLIENT_VALUE)', 'if (false)'],
   ['access', 'src/worker/http.ts', "'Cache-Control': 'no-store',", ''],
-  ['cards', 'src/worker/api.ts', "undo = NULL, data = coalesce", 'data = coalesce'],
+  ['cards', 'src/worker/api.ts', 'UPDATE cards SET undo = NULL, unseen = 0, data = coalesce', 'UPDATE cards SET unseen = 0, data = coalesce'],
   ['cards', 'src/worker/api.ts', "status <> 'uploading' AND deleted_at IS NULL`).bind(id).first<{ image_token", "status <> 'uploading'`).bind(id).first<{ image_token"],
   ['cards', 'src/worker/api.ts', 'AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND deleted_at IS NULL)`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number', '`).bind(id, req.version, req.personId, dataText(req.data), JSON.stringify(undo), Number'],
   ['cards', 'src/worker/api.ts', 'INSERT OR IGNORE INTO cards', 'INSERT OR REPLACE INTO cards'],
@@ -56,6 +56,14 @@ const M = [
   ['regress', 'src/worker/api.ts', "version = ?2 AND status = 'failed' AND deleted_at IS NULL`", 'version = ?2 AND deleted_at IS NULL`'],
   ['regress', 'src/worker/jobs.ts', "(row.status !== 'queued' && row.status !== 'reading')", "row.status !== 'queued'"],
   ['regress', 'src/worker/store.ts', 'PAGE_CHARS = 120_000', 'PAGE_CHARS = 120_000_000'],
+  ['cards', 'src/worker/api.ts', '|| !card.unseen || doubtsOf(card.data).length) throw conflict();', '|| !card.unseen) throw conflict();'],
+  ['cards', 'src/worker/api.ts', ' AND NOT EXISTS (SELECT 1 FROM people WHERE ${bare(\'name\')} = ${bare(\'?4\')} AND deleted_at IS NULL)`).bind(id, version, personId', '`).bind(id, version, personId'],
+  ['cards', 'src/worker/api.ts', ' AND EXISTS (SELECT 1 FROM people WHERE id = ?3 AND version = 1 AND created_at = ?4) AND NOT EXISTS (SELECT 1 FROM cards WHERE person_id = ?3)', ''],
+  ['cards', 'src/worker/api.ts', 'UPDATE cards SET undo = NULL, unseen = 0, data', 'UPDATE cards SET undo = NULL, data'],
+  ['cards', 'src/worker/api.ts', "WHERE unseen = 1 AND status = 'filed' AND id IN", 'WHERE unseen = 1 AND id IN'],
+  ['cards', 'src/worker/reader.ts', ', ...oddities(value as CardData, data)', ''],
+  ['shared', 'src/shared/check.ts', "list : ['name', ...list]", 'list : list'],
+  ['shared', 'src/shared/match.ts', 'MOBILE.test(value) || scores', 'true || scores'],
   ['regress', 'test/devserver.ts', 'if (req.headers.host !== `localhost:${port}`', 'if (false && req.headers.host !== `localhost:${port}`'],
 ];
 
@@ -67,7 +75,7 @@ async function worker() {
     const [i, [suite, file, from, to]] = job, dir = `${root}/build/mutants/${i}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    for (const part of ['src/shared', 'src/worker', 'test', 'migrations', 'dist']) cpSync(part, `${dir}/${part}`, { recursive: true });
+    for (const part of ['src/shared', 'src/worker', 'src/web/lib', 'test', 'migrations', 'dist']) cpSync(part, `${dir}/${part}`, { recursive: true });
     for (const part of ['wrangler.jsonc', 'package.json']) cpSync(part, `${dir}/${part}`);
     symlinkSync(`${root}/node_modules`, `${dir}/node_modules`);
     const text = readFileSync(`${dir}/${file}`, 'utf8');

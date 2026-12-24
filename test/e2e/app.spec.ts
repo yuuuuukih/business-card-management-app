@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { aiCard } from '../harness-data';
 import { audit, expect, register, seed, settled, test } from './fixtures';
 
@@ -227,6 +228,15 @@ test('情報を直す、消す、ゴミ箱から戻す、完全に消す', async
   await expect(page.getByText('空です')).toBeVisible();
   expect((await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(0);
   expect(await dev.app.objects()).toEqual([]);
+});
+
+test('設定で、いま動いているバージョンを見られる', async ({ page }) => {
+  await page.getByRole('button', { name: '設定' }).tap();
+  await settled(page);
+  const line = page.getByText(`バージョン${JSON.parse(readFileSync('package.json', 'utf8')).version}`);
+  await line.scrollIntoViewIfNeeded();
+  await expect(line).toBeInViewport();
+  await audit(page, '.layer[data-at=top]');
 });
 
 test('見た目の設定が効き、端末に残る', async ({ page }) => {

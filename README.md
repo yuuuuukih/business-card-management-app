@@ -14,6 +14,7 @@
 | [docs/design.md](docs/design.md) | 設計 |
 | [docs/security.md](docs/security.md) | 脅威と対策、検証の結果 |
 | [docs/setup.md](docs/setup.md) | 公開の手順 |
+| [docs/changelog.md](docs/changelog.md) | バージョンごとの変更の記録 |
 
 ## 手元で動かす
 

@@ -41,6 +41,15 @@ test('実行時に使う外部の部品は、決めた4つだけ。版は固定�
   for (const [name, x] of Object.entries<any>(JSON.parse(readFileSync('package-lock.json', 'utf8')).packages)) if (name && !x.link) assert.ok(x.resolved?.startsWith('https://registry.npmjs.org/') && x.integrity?.startsWith('sha512-'), name);
 });
 
+test('バージョンは1か所で決め、変更の記録の先頭と一致する', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')), lock = JSON.parse(readFileSync('package-lock.json', 'utf8')), log = readFileSync('docs/changelog.md', 'utf8');
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
+  const numbers = [...log.matchAll(/^## (\d+\.\d+\.\d+)（\d{4}-\d{2}-\d{2}）$/gm)].map((m) => m[1]!), order = (v: string) => v.split('.').reduce((n, p) => n * 1000 + Number(p), 0);
+  assert.equal(numbers[0], version, 'docs/changelog.md に、この番号の変更を書く');
+  assert.deepEqual(numbers, [...new Set(numbers)].sort((a, b) => order(b) - order(a)), '新しい順で、重なりがない');
+});
+
 test('GitHubの自動処理は、読み取りの権限だけで動き、部品を版ではなく中身で固定する', () => {
   for (const f of files('.github/workflows')) {
     const text = readFileSync(f, 'utf8');

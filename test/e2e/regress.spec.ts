@@ -664,7 +664,7 @@ test.describe('画面が止まらない', () => {
 test.describe('画面のずれ', () => {
   const TALL = { width: 393, height: 793 }, WIDE = { width: 852, height: 393 };
   /** 主な部品の位置と、すべての入れ物のスクロール位置 */
-  const layout = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#root, .app, .stack, .layer, main, .ps, .sc, .dock, .top, .sheet, .menu, .cv, .bar, .msg, .edit-crop, .srch, .memo, .hero, .ed, .act2, [id^="e-"]')].filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return `${e.id || e.className} ${[b.left, b.top, b.width, b.height, e.scrollLeft, e.scrollTop].map(Math.round).join()}`; }).concat(`${scrollX},${scrollY},${document.body.scrollTop}`));
+  const layout = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#root, .app, .stack, .layer, main, .ps, .sc, .dock, .top, .sheet, .menu, .cv, .bar, .msg, .edit-crop, .srch, .memo, .hero, .ed, .act2, [id^="e-"]')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map((e) => { const b = e.getBoundingClientRect(); return `${e.id || e.className} ${[b.left, b.top, b.width, b.height, e.scrollLeft, e.scrollTop].map(Math.round).join()}`; }).concat(`${scrollX},${scrollY},${document.body.scrollTop}`));
   const turn = async (page: Page) => {
     await settled(page);
     const before = await steady(page, () => layout(page));

@@ -27,7 +27,9 @@ const displaced = (): boolean => { const v = visualViewport; return scrollX !== 
 function settle(): void {
   root.classList.add('nudge');
   scrollTo(0, 1);
-  requestAnimationFrame(() => { scrollTo(0, 0); root.classList.remove('nudge'); });
+  const back = () => { if (!root.classList.contains('nudge')) return; scrollTo(0, 0); root.classList.remove('nudge'); };
+  requestAnimationFrame(back);
+  setTimeout(back, 150); // 画面の更新が滞っていても、1pxずれたまま残さない
 }
 
 function fit(step: number): void {

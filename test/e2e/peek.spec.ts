@@ -30,7 +30,12 @@ test.describe('長押し', () => {
     await press(page, 1, 330);
     const swell = page.locator('.peek:not(.open) .peek-win');
     await expect(swell).toHaveCount(1);
-    expect(await swell.evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a)).toBeGreaterThan(1.004);
+    // 動き出してすぐはまだ等倍。遅い機械でも測れるよう、開くまでのあいだ、毎コマ測って最大を取る
+    expect(await swell.evaluate((e) => new Promise<number>((done) => {
+      let most = 0;
+      const look = () => { if (e.isConnected && !e.closest('.open')) most = Math.max(most, new DOMMatrix(getComputedStyle(e).transform).a); if (most > 1.004 || !e.isConnected || e.closest('.open')) done(most); else requestAnimationFrame(look); };
+      look();
+    }))).toBeGreaterThan(1.004);
     // 見えているのは、行の写しだけ
     expect(await page.locator('.peek').evaluate((e) => ['.peek-bg', '.peek-page', '.peek-menu'].map((s) => Number(getComputedStyle(e.querySelector(s)!).opacity) < 0.01))).toEqual([true, true, true]);
     await expect(page.locator('.peek.open')).toBeVisible();

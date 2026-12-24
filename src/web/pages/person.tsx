@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { mailLink, mapLink, telLink, webLink } from '../lib/links';
 import { companyOf, currentCards, dayText, hitOf, nameOf, roleOf, titleOf, wordsOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
-import { attempt, cardsOf, editPerson, put, state, toast, update } from '../store';
+import { attempt, cardsOf, editCard, editPerson, put, state, toast, update } from '../store';
 import { CardFace, hueOf, PersonRow, ToneButton } from '../ui/cards';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, Confirm, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
@@ -44,6 +44,17 @@ function Memo({ person }: { person: Person }) {
   );
 }
 
+/** もらった日。年や月を回す途中でも値が届くので、欄の見た目は手元で持ち、最後の値を保存する */
+function ReceivedOn({ card }: { card: Card }) {
+  const [day, setDay] = useState(card.receivedOn ?? ''), want = useRef(day);
+  const change = async (v: string) => {
+    want.current = v;
+    setDay(v);
+    if (!(await attempt(() => editCard(card.id, () => (want.current === v ? { receivedOn: v || null } : null)))) && want.current === v) setDay(state.cards.get(card.id)?.receivedOn ?? '');
+  };
+  return <div class="pnl"><label class="f" for="received"><span>日付</span><input id="received" type="date" max="2100-12-31" value={day} onChange={(e) => void change(e.currentTarget.value)} /></label></div>;
+}
+
 /** まとめる相手を探す。氏名かよみが同じ人を先に出す */
 function Choose({ person, onPick }: { person: Person; onPick: (p: Person) => void }) {
   const [query, setQuery] = useState(''), words = wordsOf(query);
@@ -65,13 +76,14 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
   // 自動で登録した名刺は、ここで開いたら見たことにする。開いているあいだは知らせを残す
   const [fresh] = useState(() => cards.filter((c) => c.unseen).map((c) => c.id));
   useEffect(() => { if (fresh.length) void markSeen(fresh); }, []);
-  useEffect(() => { if (!person) back(); }, [!person]);
+  // 上に別のページが重なっているときは、そのページを閉じない。戻るときに main.tsx が飛ばす
+  useEffect(() => { const here = state.pages.at(-1); if (!person && here?.kind === 'person' && here.id === id) back(); }, [!person]);
   if (!person) return null;
   const card = cards.find((c) => c.id === chosen) ?? cards[0];
 
   const fix = (c: Card) => update({ pages: [...state.pages, { kind: 'edit', cardId: c.id }] });
   const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
-  const patchCard = async (c: Card, patch: Parameters<typeof api.patchCard>[1]) => { const r = await attempt(() => api.patchCard(c, patch)); if (r) put({ card: r }); return r; };
+  const patchCard = (c: Card, patch: Parameters<typeof editCard>[1]) => attempt(() => editCard(c.id, patch));
   const patchPerson = (patch: Parameters<typeof editPerson>[1]) => attempt(() => editPerson(id, patch));
   const split = async (c: Card) => {
     const r = await attempt(() => api.split(c, crypto.randomUUID(), { name: c.data.ja.name || c.data.en.name || person.name, kana: c.data.kana, romaji: c.data.en.name, industry: c.data.industry, occupation: c.data.occupation }));
@@ -138,13 +150,13 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           </>
         )}
         <Sheet open={sheet === 'date'} onClose={() => setSheet(null)} title="もらった日">
-          <div class="pnl"><label class="f" for="received"><span>日付</span><input id="received" type="date" max="2100-12-31" value={card.receivedOn ?? ''} onChange={(e) => void patchCard(state.cards.get(card.id)!, { receivedOn: e.currentTarget.value || null })} /></label></div>
-          <div class="act2"><button type="button" class="btn" onClick={() => { void patchCard(state.cards.get(card.id)!, { receivedOn: null }); setSheet(null); }}>不明にする</button></div>
+          <ReceivedOn key={card.id} card={card} />
+          <div class="act2"><button type="button" class="btn" onClick={() => { void patchCard(card, () => ({ receivedOn: null })); setSheet(null); }}>不明にする</button></div>
         </Sheet>
         <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title="タグを直す">
           <h3 class="gh">業種</h3><Chips items={pairs(INDUSTRIES)} value={person.industry} onChange={(industry) => void patchPerson({ industry })} />
           <h3 class="gh">職種</h3><Chips items={pairs(OCCUPATIONS)} value={person.occupation} onChange={(occupation) => void patchPerson({ occupation })} />
-          <h3 class="gh">役職の階層（{shortCompany(companyOf(card))}）</h3><Chips items={pairs(SENIORITIES)} value={card.data.seniority} onChange={(seniority) => { const c = state.cards.get(card.id)!; void patchCard(c, { data: { ...c.data, seniority } }); }} />
+          <h3 class="gh">役職の階層（{shortCompany(companyOf(card))}）</h3><Chips items={pairs(SENIORITIES)} value={card.data.seniority} onChange={(seniority) => void patchCard(card, (c) => ({ data: { ...c.data, seniority } }))} />
         </Sheet>
         <Sheet open={sheet === 'tel' || sheet === 'mail' || sheet === 'map'} onClose={() => setSheet(null)} title={sheet === 'tel' ? '電話をかける' : 'メールを書く'}>
           <div class="pnl">{options.map((o) => <Line key={o.href} label={o.label} value={o.value} icon={sheet === 'tel' ? 'tel' : 'mail'} href={o.href} />)}</div>
@@ -164,7 +176,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
           { text: '名刺の情報を直す', icon: 'pen' as const, onSelect: () => fix(card) },
           // 改姓などで、名刺と人の氏名が違うとき
           ...(nameOf(card) && fold(nameOf(card)) !== fold(person.name) && fold(nameOf(card)) !== fold(person.romaji) ? [{ text: `氏名を「${nameOf(card)}」にする`, icon: 'pen' as const, onSelect: () => void patchPerson({ name: nameOf(card), ...(card.data.kana && { kana: card.data.kana }), ...(card.data.en.name && { romaji: card.data.en.name }) }) }] : []),
-          { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, { isCurrent: !card.isCurrent }) },
+          { text: card.isCurrent ? '過去の所属にする' : '現在の所属にする', icon: 'undo' as const, onSelect: () => void patchCard(card, () => ({ isCurrent: !card.isCurrent })) },
         ] : []),
         ...(card && cards.length > 1 ? [
           { text: 'この名刺を別の人に分ける', icon: 'cut' as const, onSelect: () => void split(card) },
@@ -173,7 +185,7 @@ export function PersonPage({ id, cardId, back }: { id: string; cardId: string; b
         ...(state.people.size > 1 ? [{ text: 'ほかの人とまとめる', icon: 'card' as const, onSelect: () => setJoining(true) }] : []),
         { text: 'この人をゴミ箱へ移す', icon: 'bin', danger: true, onSelect: () => setAsk(true) },
       ]} />
-      <Sheet open={joining} onClose={() => setJoining(false)} title="まとめる人を選ぶ"><Choose person={person} onPick={(p) => { setJoining(false); setOther(p); }} /></Sheet>
+      <Sheet open={joining} onClose={() => setJoining(false)} title="まとめる人を選ぶ" tall><Choose person={person} onPick={(p) => { setJoining(false); setOther(p); }} /></Sheet>
       <Confirm plain open={other !== null} onClose={() => setOther(null)} title="同じ人としてまとめますか？" text={other ? `${other.name}さん${currentCards(other.id).slice(0, 1).map((c) => `（${shortCompany(companyOf(c)) || '会社の記載なし'}）`).join('')}の名刺${cardsOf(other.id).length}枚とメモを、${person.name}さんに移します。後で分けるときは、名刺を1枚ずつ分けます。` : ''} action="まとめる" onYes={() => { const p = other!; void joinPeople(person, p); }} />
       <Confirm open={ask} onClose={() => setAsk(false)} title="ゴミ箱へ移しますか？" text={`${person.name}さんと、名刺${cards.length}枚を移します。30日のあいだは元に戻せます。`} action="ゴミ箱へ移す" onYes={async () => { if (await removePerson(person)) back(); }} />
     </>

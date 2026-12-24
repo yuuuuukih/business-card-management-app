@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import './styles/ui.css';
 import './styles/app.css';
+import { watchFit } from './lib/fit';
 import { applyAppearance } from './lib/theme';
 import { fileClear } from './actions';
 import { CapturePage } from './pages/capture';
@@ -47,9 +48,12 @@ function Unsaved() {
   );
 }
 
+/** 消えた人や名刺のページは、戻る先にしない */
+const alive = (p: Page): boolean => (p.kind === 'person' ? state.people.has(p.id) : p.kind === 'edit' ? state.cards.has(p.cardId) : true);
+
 function Main() {
   const { pages, tab, capture } = state;
-  const { box, back, gestures } = useStack(pages.length, () => update({ pages: state.pages.slice(0, -1) }));
+  const { box, back, gestures } = useStack(pages.length, () => update({ pages: state.pages.slice(0, -1).filter(alive) }));
   const waiting = waitingCount(), page = (p: Page) => {
     if (p.kind === 'person') return <PersonPage id={p.id} cardId={p.cardId} back={back} />;
     if (p.kind === 'edit') return <EditPage cardId={p.cardId} back={back} />;
@@ -85,3 +89,4 @@ function Main() {
 
 applyAppearance(state.look);
 render(<App />, document.getElementById('root')!);
+watchFit();

@@ -2,10 +2,9 @@ import type { CSSProperties } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Card, Person } from '../../shared/model';
 import { shortCompany } from '../../shared/text';
-import { api } from '../lib/api';
 import { useCardImage, useCast } from '../lib/images';
 import { companyOf, currentCards, nameOf, roleOf, titleOf } from '../lib/listing';
-import { attempt, cardsOf, put, state } from '../store';
+import { attempt, cardsOf, editCard } from '../store';
 
 const HUES = ['#1f5f8b', '#9a7b2f', '#2f7f9e', '#7a2f4f', '#3d6fb6', '#4b7d4a', '#8c4a2f', '#4a4a6a'];
 /** 会社ごとに決まる色。画像を読み込むまでの仮の名刺と、背景に使う */
@@ -42,8 +41,7 @@ export function ToneButton({ card, side }: { card: Card; side: 'front' | 'back' 
   if (!cast) return null;
   const turn = async () => {
     setBusy(true);
-    const r = await attempt(() => api.patchCard(state.cards.get(card.id) ?? card, { toned: !card.toned }));
-    if (r) put({ card: r });
+    await attempt(() => editCard(card.id, () => ({ toned: !card.toned })));
     setBusy(false);
   };
   return <button type="button" disabled={busy} onClick={() => void turn()}>{card.toned ? '元の色に戻す' : '色味を整える'}</button>;

@@ -2,24 +2,26 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Card, ImageSide } from '../../shared/model';
 import { api } from './api';
 import { cropper } from './cropper';
+import { pairOf } from './tone';
 
 // 名刺の画像はメモリーにだけ置き、古いものから捨てる。端末の保存領域には書かない
 const LIMITS = { thumb: 1000, full: 30 };
 interface Kept {
   blob: Blob;
   url: string;
-  /** 色味を整えた画像のとき、実際に変わったか */
-  changed: boolean;
 }
 const kept = new Map<string, Kept>();
 const loading = new Map<string, Promise<Kept>>();
+/** 名刺ごとの、表と裏の補正。小さい画像から一度だけ見積もり、大きい画像にも同じものを使う */
+const pairs = new Map<string, Promise<ReturnType<typeof pairOf>>>();
 let era = 0;
 
 const keyOf = (cardId: string, side: ImageSide, toned: boolean) => `${cardId}/${side}${toned ? '+' : ''}`;
 const isThumb = (key: string) => key.includes('-thumb');
 
 export function forgetImages(cardId?: string): void {
-  if (!cardId) era++;
+  if (cardId) pairs.delete(cardId);
+  else { era++; pairs.clear(); }
   for (const [key, { url }] of kept) {
     if (cardId && !key.startsWith(cardId)) continue;
     URL.revokeObjectURL(url);
@@ -27,25 +29,31 @@ export function forgetImages(cardId?: string): void {
   }
 }
 
-/** 色味を整える。うまくいかなければ、元の画像のまま見せる */
-async function tone(blob: Blob): Promise<Blob | null> {
-  try {
-    const look = await cropper.tone(await createImageBitmap(blob));
-    return look && new Blob([look], { type: 'image/jpeg' });
-  } catch {
-    return null;
-  }
+function pairFor(card: Card): Promise<ReturnType<typeof pairOf>> {
+  const ready = pairs.get(card.id);
+  if (ready) return ready;
+  const light = async (side: 'front' | 'back') => cropper.light(await createImageBitmap((await load(card, `${side}-thumb`, false)).blob));
+  const job = (async () => { const front = await light('front'); return pairOf(front, card.hasBack && !front.gains ? await light('back') : null); })();
+  pairs.set(card.id, job);
+  job.catch(() => { if (pairs.get(card.id) === job) pairs.delete(card.id); }); // 通信が切れたときなど。次に見るときに、もう一度見積もる
+  return job;
 }
 
-async function load(cardId: string, side: ImageSide, toned: boolean): Promise<Kept> {
-  const key = keyOf(cardId, side, toned), ready = kept.get(key);
+/** 色味を整えた画像。整える必要がなければ、元の画像 */
+async function tone(card: Card, side: ImageSide): Promise<Blob> {
+  const { blob } = await load(card, side, false), pair = await pairFor(card), gains = side.startsWith('front') ? pair.front : pair.back;
+  return gains ? new Blob([await cropper.tone(await createImageBitmap(blob), gains)], { type: 'image/jpeg' }) : blob;
+}
+
+async function load(card: Card, side: ImageSide, toned: boolean): Promise<Kept> {
+  const key = keyOf(card.id, side, toned), ready = kept.get(key);
   if (ready) return ready;
   const running = loading.get(key);
   if (running) return running;
   const start = era, job = (async () => {
-    const base = toned ? (await load(cardId, side, false)).blob : await api.image(cardId, side), look = toned ? await tone(base) : null, blob = look ?? base;
+    const blob = toned ? await tone(card, side) : await api.image(card.id, side);
     if (start !== era) throw new Error('signed out'); // 待つあいだにログインが切れた。手元に残さない
-    const item: Kept = { blob, url: URL.createObjectURL(blob), changed: look !== null };
+    const item: Kept = { blob, url: URL.createObjectURL(blob) };
     kept.set(key, item);
     const same = [...kept].filter(([k]) => isThumb(k) === isThumb(key));
     if (same.length > LIMITS[isThumb(key) ? 'thumb' : 'full']) {
@@ -64,9 +72,10 @@ export function useCardImage(card: Card | null, side: ImageSide, visible = true)
   const id = card?.id ?? '', toned = card?.toned ?? false, key = keyOf(id, side, toned);
   const [state, setState] = useState<{ key: string; url: string } | null>(null);
   useEffect(() => {
-    if (!id || !visible) return;
+    if (!card || !visible) return;
     let live = true;
-    load(id, side, toned).then(({ url }) => live && setState({ key, url }), () => {});
+    // 色味を整えられなければ、元の画像のまま見せる
+    load(card, side, toned).catch((e) => { if (!toned || !live) throw e; return load(card, side, false); }).then(({ url }) => live && setState({ key, url }), () => {});
     return () => { live = false; };
   }, [key, visible]);
   if (!id) return null;
@@ -74,12 +83,12 @@ export function useCardImage(card: Card | null, side: ImageSide, visible = true)
   return state?.key === key ? state.url : (kept.get(key) ?? kept.get(keyOf(id, side, false)))?.url ?? null;
 }
 
-/** 色味を整えると変わる画像か。調べ終わるまでは false */
+/** 色味を整えると変わる面か。調べ終わるまでは false */
 export function useCast(card: Card, side: 'front' | 'back'): boolean {
-  const key = keyOf(card.id, side, true), [found, setFound] = useState('');
+  const key = `${card.id}/${side}`, [found, setFound] = useState('');
   useEffect(() => {
     let live = true;
-    load(card.id, side, true).then(({ changed }) => { if (live && changed) setFound(key); }, () => {});
+    pairFor(card).then((pair) => { if (live && pair[side]) setFound(key); }, () => {});
     return () => { live = false; };
   }, [key]);
   return found === key;

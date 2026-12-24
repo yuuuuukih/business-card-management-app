@@ -64,6 +64,8 @@ const M = [
   ['cards', 'src/worker/reader.ts', ', ...oddities(value as CardData, data)', ''],
   ['shared', 'src/shared/check.ts', "list : ['name', ...list]", 'list : list'],
   ['shared', 'src/shared/match.ts', 'MOBILE.test(value) || scores', 'true || scores'],
+  ['shared', 'src/web/lib/tone.ts', 'return { front: front.gains, back: front.gains };', 'return { front: front.gains, back: back?.gains ?? null };'],
+  ['shared', 'src/web/lib/tone.ts', 'front: front.white ? null : own', 'front: null'],
   ['regress', 'test/devserver.ts', 'if (req.headers.host !== `localhost:${port}`', 'if (false && req.headers.host !== `localhost:${port}`'],
 ];
 

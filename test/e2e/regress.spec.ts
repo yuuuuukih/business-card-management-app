@@ -97,6 +97,58 @@ test.describe('撮影', () => {
     await shutter.tap(); // 裏面
     await expect.poll(async () => (await dev.app.db('SELECT has_back FROM cards')).map((r: any) => r.has_back)).toEqual([1]);
   });
+  test('電話などでカメラが止められても、動き出す', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.locator('.cv polygon')).toBeVisible({ timeout: 10_000 });
+    const track = () => page.evaluate(() => (document.querySelector('video')!.srcObject as MediaStream).getVideoTracks()[0]!.id), before = await track();
+    await page.evaluate(() => { (document.querySelector('video')!.srcObject as MediaStream).getVideoTracks()[0]!.dispatchEvent(new Event('ended')); });
+    await expect.poll(track).not.toBe(before);
+    expect(await page.evaluate(() => (window as any).__camera)).toBe(1); // 前の映像は止まり、1つだけ動いている
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeEnabled();
+    await page.getByRole('button', { name: 'シャッター' }).tap();
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+  });
+  test('映像だけが止められても、動き出す', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.locator('.cv polygon')).toBeVisible({ timeout: 10_000 });
+    await page.locator('video').evaluate((v: HTMLVideoElement) => v.pause());
+    await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
+  });
+  test('カメラの準備中に画面が隠れても、カメラは1つだけ動き、撮影をやめれば止まる', async ({ page }) => {
+    const see = (v: string) => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v), count = () => page.evaluate(() => (window as any).__camera ?? 0);
+    await page.evaluate(() => { const real = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (o) { await new Promise((r) => setTimeout(r, 500)); return real.call(this, o); }; });
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await see('hidden'); await see('visible');
+    await expect(page.locator('.cv polygon')).toBeVisible({ timeout: 10_000 });
+    expect(await count()).toBe(1);
+    await see('hidden');
+    await expect.poll(count).toBe(0);
+    await see('visible'); await see('hidden'); // 準備が終わったときに、まだ隠れている
+    await page.waitForTimeout(900);
+    expect(await count()).toBe(0);
+    await see('visible');
+    await expect.poll(count).toBe(1);
+    await page.getByRole('button', { name: '撮影をやめる' }).tap();
+    await expect.poll(count).toBe(0);
+  });
+  test('裏面の写真を開いているあいだは「裏はなし」を押せず、名刺は1枚になる。やめたら登録しない', async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const pick = page.locator('.cv input[type=file]'), none = page.getByRole('button', { name: '裏はなし' }), cards = async () => (await dev.app.db('SELECT has_back FROM cards')).map((r: any) => r.has_back);
+    const front = file('a.jpg', await photo(page, { desk: 'grey' })), back = file('b.jpg', await photo(page, { desk: 'grey', card: 'band' }));
+    await pick.setInputFiles(front);
+    await expect(none).toBeEnabled();
+    await page.evaluate(() => { const real = window.createImageBitmap; (window as any).createImageBitmap = async (...a: [ImageBitmapSource]) => { if (a[0] instanceof File) await new Promise((r) => setTimeout(r, 900)); return real(...a); }; });
+    await pick.setInputFiles(back);
+    await expect(none).toBeDisabled();
+    await expect.poll(cards, { timeout: 12_000 }).toEqual([1]);
+    await pick.setInputFiles(front);
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeDisabled();
+    await expect(none).toBeEnabled({ timeout: 12_000 });
+    await pick.setInputFiles(back);
+    await page.getByRole('button', { name: '撮影をやめる' }).tap();
+    await page.waitForTimeout(2200);
+    expect(await cards()).toEqual([1]);
+  });
   test('シャッターを2度続けて押しても、名刺は1枚', async ({ page, dev }) => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
     const shutter = page.getByRole('button', { name: 'シャッター' });
@@ -449,11 +501,303 @@ test.describe('色味', () => {
     await expect.poll(() => tint(page, big)).toBeLessThan(15);
     expect(await bytes()).toBe(before);
   });
+  /** 画像の、いちばん多い色の赤と青の差。青い名刺では負になる */
+  const hue = (page: Page, img: string) => page.locator(img).first().evaluate(async (el) => {
+    const i = el as HTMLImageElement; await i.decode();
+    const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = 90; c.height = 54; x.drawImage(i, 0, 0, 90, 54);
+    const d = x.getImageData(0, 0, 90, 54).data, all: number[] = []; for (let k = 0; k < d.length; k += 4) all.push(d[k]! - d[k + 2]!);
+    return all.sort((a, b) => a - b)[all.length >> 1]!;
+  });
+  for (const [name, sides, first] of [['表が白、裏が紺なら、裏にも表と同じ補正がかかる', ['white', 'dark'], 'front'], ['表が紺、裏が白なら、表にも裏と同じ補正がかかる', ['dark', 'white'], 'back']] as const) test(name, async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const pick = page.locator('.cv input[type=file]');
+    await pick.setInputFiles(file('front.jpg', await warm(page, sides[0])));
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(first === 'front' ? 1 : 0);
+    await pick.setInputFiles(file('back.jpg', await warm(page, sides[1])));
+    await expect.poll(async () => (await dev.app.db('SELECT has_back, toned FROM cards'))[0]).toEqual({ has_back: 1, toned: 1 });
+    await page.getByRole('button', { name: /^完了/ }).tap();
+    await page.locator('main .lst .row').first().tap({ timeout: 12_000 });
+    await settled(page);
+    const big = '.layer[data-at=top] .hero img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色に戻す' });
+    const compare = async (card: string) => {
+      await expect(off).toBeVisible();
+      if (card === 'white') await expect.poll(() => hue(page, big)).toBeLessThan(15);
+      const after = await hue(page, big);
+      await off.tap();
+      await expect(on).toBeVisible();
+      await expect.poll(async () => (await hue(page, big)) - after).toBeGreaterThan(card === 'white' ? 25 : 12);
+      await on.tap();
+      await expect.poll(() => hue(page, big)).toBe(after);
+    };
+    await compare(sides[0]);
+    await page.getByRole('button', { name: '裏面を見る' }).tap();
+    await settled(page);
+    await compare(sides[1]);
+  });
   test('色の偏りがなければ、選択は出ない', async ({ page }) => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
     await page.locator('.cv input[type=file]').setInputFiles(file('plain.jpg', await photo(page, { desk: 'grey', card: 'white' })));
     await expect(page.getByText('切り抜きました')).toBeVisible();
     await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(0);
+  });
+});
+
+test.describe('画面が止まらない', () => {
+  const dock = (page: Page, name: string) => page.locator('.dock').getByRole('button', { name: new RegExp(`^${name}[0-9\\s]*$`) });
+  const buttons = (page: Page) => page.locator('.stack > .layer[data-at=top] .top button').count();
+  test('戻る途中で下のタブを押しても、その後の「戻る」が効く', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 2));
+    await openFirst(page);
+    await back(page);
+    await page.waitForTimeout(100);
+    await dock(page, '確認').tap();
+    await settled(page);
+    await dock(page, '名刺').tap();
+    await page.locator('#list .row').first().tap();
+    await settled(page);
+    await back(page);
+    await expect(page.locator('.stack > .layer')).toHaveCount(1);
+  });
+  test('編集中の人がほかの端末で消されたら、空のページを残さず一覧まで戻る', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+    await settled(page);
+    const [p] = await dev.app.db('SELECT id, version FROM people');
+    expect((await dev.app.call('DELETE', `/api/people/${p.id}`, { version: p.version })).status).toBe(200);
+    await page.locator('#e-title').fill('部長代理');
+    await page.getByRole('button', { name: '保存する' }).tap();
+    await expect(page.locator('.stack > .layer')).toHaveCount(1, { timeout: 8000 });
+    await expect(page.getByText('まだ名刺がありません')).toBeVisible();
+  });
+  test.describe('登録の取り消し', () => {
+    test.use({ people: [aiCard({ ja: { ...NONE, name: '佐藤 健', company: '甲社' }, en: NONE, kana: 'さとう けん', unsure: ['name'] })] });
+    test('登録した人の編集を開いてから取り消しても、空のページが残らない', async ({ page, dev }) => {
+      await seed(dev, 1);
+      await page.reload();
+      await dock(page, '確認').tap();
+      await page.locator('main .row').first().tap();
+      await settled(page);
+      await page.getByRole('button', { name: 'この内容で登録' }).tap();
+      await expect(page.getByText('さんを登録しました')).toBeVisible();
+      await settled(page);
+      await dock(page, '名刺').tap();
+      await page.locator('#list .row').first().tap();
+      await settled(page);
+      await page.getByRole('button', { name: 'その他の操作' }).tap();
+      await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+      await settled(page);
+      await page.getByRole('button', { name: '元に戻す' }).tap();
+      await expect(page.getByRole('button', { name: 'この内容で登録' })).toBeVisible(); // 直す画面はそのまま使える
+      await page.getByRole('button', { name: '戻る', exact: true }).tap();
+      await expect(page.locator('.stack > .layer')).toHaveCount(1);
+      expect(await buttons(page)).toBeGreaterThan(0);
+    });
+  });
+  test('まとめる人を探すあいだ、検索欄の位置が変わらない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 8));
+    await openFirst(page);
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: 'ほかの人とまとめる' }).tap();
+    await settled(page);
+    const box = page.locator('#choose'), y = async () => Math.round((await box.boundingBox())!.y), before = await y();
+    for (const text of ['高', 'どこにもない言葉']) { await box.fill(text); await page.waitForTimeout(80); expect(await y()).toBe(before); }
+  });
+  test('もらった日を続けて変えても、最後の日付が残る', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    await page.getByRole('button', { name: /^もらった日/ }).tap();
+    await settled(page);
+    dev.session.delay = 500;
+    const day = page.locator('#received');
+    for (const v of ['2026-11-03', '2026-10-03', '2026-10-05']) { await day.fill(v); await page.waitForTimeout(150); }
+    await expect.poll(async () => (await dev.app.db('SELECT received_on FROM cards'))[0].received_on).toBe('2026-10-05');
+    await expect(day).toHaveValue('2026-10-05');
+    await expect(page.getByText('ほかの操作で変わっていた')).toHaveCount(0);
+  });
+  test('シートを閉じる途中で、中身が別のものに変わらない', async ({ page, dev }) => {
+    dev.app.ai.reply = (_b, n) => ({ json: aiMessage(aiCard({ ja: { ...NONE, name: `田中 ${n}`, company: '甲社' }, en: NONE, phones: [{ kind: '代表', value: '03-0000-0142' }, { kind: '携帯', value: '090-0000-0001' }], unsure: [] })) });
+    await register(dev, await seed(dev, 2));
+    await page.reload();
+    const text = () => page.locator('.sheet').innerText();
+    const closing = async () => { const before = await text(); await page.locator('.sheet .o').evaluate((e: HTMLElement) => e.click()); await expect(page.locator('.sheet.is-leaving')).toBeVisible(); expect(await text()).toBe(before); await expect(page.locator('.sheet')).toHaveCount(0); };
+    await page.getByRole('button', { name: 'タグ', exact: true }).tap();
+    await settled(page);
+    await closing();
+    await page.locator('#list .row').first().tap();
+    await settled(page);
+    await page.getByRole('button', { name: '電話', exact: true }).tap();
+    await settled(page);
+    await closing();
+  });
+  test('写真が届かないとき、同じ画像を続けて取りに行かない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    let count = 0;
+    await page.route('**/image/**', (r) => { count++; return r.abort(); });
+    await page.reload();
+    await expect(page.locator('#list .row').first()).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(count).toBe(1);
+  });
+  test('長い英字の氏名と会社名も、幅320pxに収まる', async ({ page, dev }) => {
+    const long = 'Wolfeschlegelsteinhausenbergerdorff';
+    dev.app.ai.reply = () => ({ json: aiMessage(aiCard({ ja: NONE, en: { ...NONE, name: long, company: `${long}${long}`, title: long }, kana: long, unsure: [] })) });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await register(dev, await seed(dev, 1));
+    await page.reload();
+    const over = () => page.evaluate(() => [...document.querySelectorAll('main, .ps, .who, .who h1, .tx, .tx b, .ah, .al, .kv')].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.tagName));
+    expect(await over()).toEqual([]);
+    await page.locator('#list .row').first().tap();
+    await settled(page);
+    expect(await over()).toEqual([]);
+  });
+});
+
+test.describe('画面のずれ', () => {
+  const TALL = { width: 393, height: 793 }, WIDE = { width: 852, height: 393 };
+  /** 主な部品の位置と、すべての入れ物のスクロール位置 */
+  const layout = (page: Page) => page.evaluate(() => [...document.querySelectorAll('#root, .app, .stack, .layer, main, .ps, .sc, .dock, .top, .sheet, .menu, .cv, .bar, .msg, .edit-crop, .srch, .memo, .hero, .ed, .act2, [id^="e-"]')].filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return `${e.id || e.className} ${[b.left, b.top, b.width, b.height, e.scrollLeft, e.scrollTop].map(Math.round).join()}`; }).concat(`${scrollX},${scrollY},${document.body.scrollTop}`));
+  const turn = async (page: Page) => {
+    await settled(page);
+    const before = await layout(page);
+    await page.setViewportSize(WIDE);
+    await expect(page.getByText('縦向きでお使いください')).toBeVisible();
+    expect(await page.evaluate(() => [[40, 40], [426, 200], [820, 370]].every(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.turn')))).toBe(true);
+    await page.waitForTimeout(150);
+    await page.setViewportSize(TALL);
+    await expect(page.getByText('縦向きでお使いください')).toBeHidden();
+    expect(await layout(page)).toEqual(before); // 戻した直後から、元どおり
+    await page.waitForTimeout(1100);
+    expect(await layout(page)).toEqual(before);
+  };
+  test.beforeEach(({ page }) => page.setViewportSize(TALL));
+  test('一覧とシート: 横にして戻しても、位置が変わらない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 8));
+    await page.reload();
+    await expect(page.locator('#list .row').first()).toBeVisible();
+    await turn(page);
+    await page.locator('main').evaluate((e) => { e.scrollTop = 333; });
+    await turn(page);
+    await page.getByRole('button', { name: 'まとめ方、並び順、タグを変える' }).tap();
+    await turn(page);
+    await page.getByRole('button', { name: '閉じる', exact: true }).tap();
+    await page.locator('main').evaluate((e) => { e.scrollTop = 0; });
+    await settled(page);
+    await page.locator('.pills button').first().tap();
+    const menu = async () => Math.round((await page.locator('.menu').boundingBox())!.x);
+    await settled(page);
+    const x = await menu();
+    await page.setViewportSize(WIDE);
+    await page.locator('#q').evaluate((e: HTMLInputElement) => { e.value = 'a'; e.dispatchEvent(new Event('input', { bubbles: true })); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); }); // 横向きのあいだに描き直される
+    await page.setViewportSize(TALL);
+    expect(await menu()).toBe(x);
+    await turn(page);
+    await page.locator('.dim').tap({ position: { x: 20, y: 700 } });
+    await settled(page);
+    await page.getByRole('button', { name: '設定' }).tap();
+    await turn(page);
+  });
+  test('人のページと編集: 横にして戻しても、位置と書きかけの内容が変わらない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    await top(page).locator('.ps').evaluate((e) => { e.scrollTop = 9999; });
+    await turn(page);
+    await memoBox(page).fill('横にしても残る');
+    await turn(page);
+    await expect(memoBox(page)).toBeFocused();
+    await expect(memoBox(page)).toHaveValue('横にしても残る');
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+    await settled(page);
+    await page.locator('#e-title').fill('部長代理');
+    await turn(page);
+    await expect(page.locator('#e-title')).toHaveValue('部長代理');
+  });
+  test('撮影と切り抜き: 横にして戻しても、カメラと表面が残る', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.locator('.cv polygon')).toBeVisible({ timeout: 10_000 });
+    await turn(page);
+    await page.getByRole('button', { name: 'シャッター' }).tap();
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await turn(page);
+    await page.getByText('切り抜きました').tap();
+    await expect(page.locator('.res img')).toBeVisible();
+    await turn(page);
+  });
+  test('iPhoneがページの位置をずらしたまま残しても、縦に戻したときやキーボードを閉じたときに直す', async ({ page }) => {
+    // ページそのものを動かせるようにして、iPhoneがずらした状態をまねる
+    const shift = () => page.evaluate(() => { document.documentElement.style.height = 'calc(100% + 62px)'; scrollTo(0, 62); return scrollY; });
+    const at = () => page.evaluate(() => scrollY);
+    await page.setViewportSize(WIDE);
+    expect(await shift()).toBe(62);
+    await page.setViewportSize(TALL);
+    await expect.poll(at, { timeout: 2500 }).toBe(0);
+    await page.locator('#q').focus();
+    expect(await shift()).toBe(62);
+    await page.waitForTimeout(1200);
+    expect(await at()).toBe(62); // 入力しているあいだは、iPhoneの動きに任せる
+    await page.locator('#q').blur();
+    await expect.poll(at, { timeout: 2500 }).toBe(0);
+  });
+  test('種類や日付の欄に印が残っていても、ずれを直す', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+    await settled(page);
+    for (const id of ['#kind-0', '#e-day']) {
+      await page.locator(id).focus();
+      await page.setViewportSize(WIDE);
+      await page.setViewportSize(TALL);
+      expect(await page.evaluate(() => { document.documentElement.style.height = 'calc(100% + 62px)'; scrollTo(0, 62); return scrollY; })).toBe(62);
+      expect(await page.locator(id).evaluate((e) => e === document.activeElement)).toBe(true);
+      await expect.poll(() => page.evaluate(() => scrollY), { timeout: 2500 }).toBe(0);
+    }
+  });
+  test('入れ物の中身は、プログラムからも動かない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    expect(await page.evaluate(() => [...document.querySelectorAll('#root, .app, .stack, .layer')].map((e) => { e.scrollTop = 50; e.scrollLeft = 50; return e.scrollTop + e.scrollLeft; }))).toEqual([0, 0, 0, 0, 0]);
+  });
+  test('文字を打つ欄は16px以上。それより小さいと、iPhoneが画面を拡大してしまう', async ({ page, dev }) => {
+    const small = () => page.evaluate(() => [...document.querySelectorAll('input:not([type=range]):not([type=file]), textarea, select')].filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.id || e.className));
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    expect(await small()).toEqual([]);
+    await page.getByRole('button', { name: /^もらった日/ }).tap();
+    expect(await small()).toEqual([]);
+    await page.getByRole('button', { name: '閉じる', exact: true }).tap();
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+    await settled(page);
+    expect(await page.locator('#e-name').isVisible()).toBe(true);
+    expect(await small()).toEqual([]);
+  });
+});
+test.describe('ホーム画面から開いたとき', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true }); Object.defineProperty(screen, 'height', { value: 852 }); Object.defineProperty(screen, 'width', { value: 393 }); });
+    await page.setViewportSize({ width: 393, height: 793 });
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '名刺', exact: true })).toBeVisible();
+  });
+  test('回した後に画面が時計の下まで広がったら、その分だけ中身を下げる。元に戻れば下げない', async ({ page }) => {
+    const head = async () => Math.round((await page.getByRole('heading', { name: '名刺', exact: true }).boundingBox())!.y), before = await head();
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.waitForTimeout(150);
+    await page.setViewportSize({ width: 393, height: 852 });
+    await expect.poll(head, { timeout: 2500 }).toBe(before + 59);
+    await page.setViewportSize({ width: 393, height: 793 });
+    await expect.poll(head, { timeout: 2500 }).toBe(before);
+    await page.getByRole('button', { name: '設定' }).tap();
+    await settled(page);
+    await page.getByRole('button', { name: '画面の寸法を見る' }).tap();
+    await settled(page);
+    const text = await page.locator('.sheet pre').innerText();
+    expect(text).toMatch(/^縦 393×793（393×852）[^]*\n横 852×393[^]*\n縦 393×852[^]*補正59/);
+    await audit(page, '.sheet');
   });
 });
 

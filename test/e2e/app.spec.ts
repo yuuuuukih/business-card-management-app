@@ -13,6 +13,7 @@ test('カメラで撮ると、確認しなくても一覧に入る。確認に�
   await page.getByRole('button', { name: '裏はなし' }).tap();
   await expect(page.getByText('読み取りを始めました')).toBeVisible();
   await page.getByRole('button', { name: /^完了/ }).tap();
+  await page.getByRole('button', tab('確認')).tap(); // 遅い機械では、ここまでに登録が終わり、名刺の一覧に戻っていることがある
   await expect(page.getByRole('heading', { name: '確認', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '自動で登録した名刺' })).toBeVisible({ timeout: 12_000 });
   await expect(page.locator('.badge')).toHaveCount(0); // 見なくてもよいので、数を出さない

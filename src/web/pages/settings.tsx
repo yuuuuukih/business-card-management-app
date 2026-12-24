@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 import { TRASH_DAYS } from '../../shared/constants';
 import { api, type TrashItem } from '../lib/api';
+import { shapes } from '../lib/fit';
 import { forgetImages } from '../lib/images';
 import { LOOKS, TINTS } from '../lib/theme';
 import { attempt, loadAll, setLook, state, toast, update } from '../store';
 import { Icon } from '../ui/icon';
-import { Confirm, RoundButton, Segments, Slider } from '../ui/parts';
+import { Confirm, copy, RoundButton, Segments, Sheet, Slider } from '../ui/parts';
 
 export function SettingsPage({ back }: { back: () => void }) {
-  const { look } = state, [leaving, setLeaving] = useState(false);
+  const { look } = state, [leaving, setLeaving] = useState(false), [shape, setShape] = useState(false);
   const logout = () => { forgetImages(); update({ people: new Map(), cards: new Map() }); location.assign('/cdn-cgi/access/logout'); };
   return (
     <>
@@ -27,11 +28,18 @@ export function SettingsPage({ back }: { back: () => void }) {
         <ul class="pnl">
           <li><button type="button" class="opt" onClick={() => update({ pages: [...state.pages, { kind: 'trash' }] })}>ゴミ箱<span>{TRASH_DAYS}日間は戻せます</span></button></li>
         </ul>
+        <h2 class="gh">画面がずれるとき</h2>
+        <ul class="pnl"><li><button type="button" class="opt" onClick={() => setShape(true)}>画面の寸法を見る</button></li></ul>
         <h2 class="gh">ログイン</h2>
         <ul class="pnl"><li><button type="button" class="opt" onClick={() => setLeaving(true)}>ログアウト<span><Icon name="exit" /></span></button></li></ul>
         <p class="note">名刺の内容と画像は、この端末には保存していません。</p>
       </div>
       <div class="top"><RoundButton icon="back" label="戻る" onClick={back} /></div>
+      <Sheet open={shape} onClose={() => setShape(false)} title="画面の寸法">
+        <p class="body">ずれた直後に開いてください。原因を調べる手がかりになります。名刺の内容は含みません。</p>
+        <pre class="raw">{shapes().join('\n')}</pre>
+        <div class="act2"><button type="button" class="btn" onClick={() => void copy(shapes().join('\n'))}>コピー</button></div>
+      </Sheet>
       <Confirm open={leaving} onClose={() => setLeaving(false)} title="ログアウトしますか？" text="次に使うときは、もう一度ログインが必要です。" action="ログアウト" onYes={logout} />
     </>
   );

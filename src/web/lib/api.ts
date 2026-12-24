@@ -60,6 +60,7 @@ export interface TrashItem {
   version: number;
 }
 type PersonInput = Pick<Person, 'name' | 'kana' | 'romaji' | 'industry' | 'occupation'>;
+export interface CardPatch { data?: CardData; receivedOn?: string | null; isCurrent?: boolean; toned?: boolean }
 export type PersonPatch = Partial<PersonInput & { memo: string }>;
 
 export const api = {
@@ -68,7 +69,7 @@ export const api = {
   open: () => everything<Card>('/api/open'),
   upload: async (id: string, receivedOn: string | null, toned: boolean, images: Uint8Array[]) => (await send('POST', '/api/cards', { body: encodeUpload({ id, receivedOn, toned }, images) as Uint8Array<ArrayBuffer>, type: 'application/octet-stream' })).json() as Promise<Card>,
   image: async (id: string, side: ImageSide, signal?: AbortSignal) => (await send('GET', `/api/cards/${id}/image/${side}`, signal ? { signal } : {})).blob(),
-  patchCard: (c: Card, patch: { data?: CardData; receivedOn?: string | null; isCurrent?: boolean; toned?: boolean }) => call<Card>('PATCH', `/api/cards/${c.id}`, { version: c.version, ...patch }),
+  patchCard: (c: Card, patch: CardPatch) => call<Card>('PATCH', `/api/cards/${c.id}`, { version: c.version, ...patch }),
   patchPerson: (p: Person, patch: PersonPatch, keepalive = false) => call<Person>('PATCH', `/api/people/${p.id}`, { version: p.version, ...patch }, keepalive),
   /** from の名刺とメモを into に移し、from を消す */
   mergePeople: (from: Person, into: Person) => call<Person>('POST', `/api/people/${from.id}/merge`, { version: from.version, into: into.id, intoVersion: into.version }),

@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { findCandidates, indexPeople } from '../src/shared/match';
 import type { Card, CardData, Person } from '../src/shared/model';
 import { doubtsOf, guessesOf, isOddPhone, oddities } from '../src/shared/check';
-import { applyTone, castOf } from '../src/web/lib/tone';
+import { applyTone, lightOf, pairOf } from '../src/web/lib/tone';
 import { cleanLine, compareReading, fold, isEmail, kanaToRomaji, looseRomaji, safeUrl, shortCompany, telDigits } from '../src/shared/text';
 import { aiCard } from './harness';
 
@@ -138,6 +138,7 @@ describe('色味を整える', () => {
     return out;
   };
   const spread = (px: Uint8ClampedArray, i = 1) => Math.max(...px.slice(i * 4, i * 4 + 3)) - Math.min(...px.slice(i * 4, i * 4 + 3));
+  const castOf = (px: Uint8ClampedArray) => lightOf(px).gains;
   test('暖色の光で偏った白い紙は、ほぼ白に戻る', () => {
     for (const paper of [[235, 200, 150], [230, 210, 170], [222, 196, 160], [250, 226, 190]] as Rgb[]) {
       const px = paint(paper), gains = castOf(px);
@@ -156,6 +157,15 @@ describe('色味を整える', () => {
     const mixed = new Uint8ClampedArray(180 * 109 * 4).map((_, i) => { seed = (seed * 48271) % 2147483647; return i % 4 === 3 ? 255 : seed % 256; });
     assert.equal(castOf(mixed), null);
     assert.equal(castOf(new Uint8ClampedArray(0)), null);
+  });
+  describe('表と裏', () => {
+    const warm = lightOf(paint([235, 200, 150])), warmer = lightOf(paint([222, 180, 120])), white = lightOf(paint([246, 246, 244])), blue = lightOf(paint([30, 62, 110], [240, 215, 170])), yellow = lightOf(paint([255, 230, 90]));
+    test('白いまま写った紙だけを、白とみなす', () => assert.deepEqual([warm, white, blue, yellow, lightOf(new Uint8ClampedArray(0))].map((l) => [l.gains !== null, l.white]), [[true, false], [false, true], [false, false], [false, false], [false, false]]));
+    test('表で見つかった偏りを、裏が何色でも同じ値で戻す', () => { for (const back of [blue, yellow, white, warmer, null]) assert.deepEqual(pairOf(warm, back), { front: warm.gains, back: warm.gains }); });
+    test('表に白がなければ、裏で見つかった偏りを両面に使う', () => { for (const front of [blue, yellow]) assert.deepEqual(pairOf(front, warm), { front: warm.gains, back: warm.gains }); });
+    test('白いまま写った表には触れない', () => assert.deepEqual(pairOf(white, warm), { front: null, back: warm.gains }));
+    test('どちらにも手がかりがなければ、変えない', () => { for (const back of [blue, white, null]) assert.deepEqual(pairOf(blue, back), { front: null, back: null }); });
+    test('暖色の光で黒ずんだ青は、青に戻る', () => { const px = paint([30, 54, 62]); applyTone(px, warm.gains!); const [r, g, b] = px.slice(4, 7) as unknown as [number, number, number]; assert.ok(b > g + 12 && g > r + 12, [r, g, b].join()); assert.ok(r >= 24, '暗くしない'); });
   });
   test('白く飛んだところに、色を付けない', () => { const px = paint([235, 200, 150]); px.set([255, 255, 255], 0); applyTone(px, castOf(px)!); assert.deepEqual([...px.slice(0, 3)], [255, 255, 255]); });
 });

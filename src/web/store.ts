@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Seniority } from '../shared/constants';
 import type { Card, Person } from '../shared/model';
-import { api, ApiError, messageOf, whenSignedOut, type PersonPatch } from './lib/api';
+import { api, ApiError, messageOf, whenSignedOut, type CardPatch, type PersonPatch } from './lib/api';
 import { forgetImages } from './lib/images';
 import { applyAppearance, loadAppearance, loadPrefs, savePrefs, type Appearance } from './lib/theme';
 
@@ -169,17 +169,15 @@ export const drop = (...ids: string[]): void => {
 };
 
 const lanes = new Map<string, Promise<unknown>>();
-/** 人の情報を直す。同じ人への変更は順番に送り、メモの保存中にタグを変えても食い違わないようにする */
-export function editPerson(id: string, patch: PersonPatch, keepalive = false): Promise<Person> {
-  const run = async (): Promise<Person> => {
+/** 同じ人や名刺への変更は順番に送り、続けて変えても自分の変更どうしがぶつからないようにする */
+function inLine<T>(id: string, find: () => T | undefined, send: (latest: T) => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
     for (let first = true; ; first = false) {
-      const latest = state.people.get(id);
+      const latest = find();
       if (state.phase === 'signedout') throw new ApiError(401, 'signed_out');
       if (!latest) throw new ApiError(404, 'not_found');
       try {
-        const person = await api.patchPerson(latest, patch, keepalive);
-        put({ person });
-        return person;
+        return await send(latest);
       } catch (error) {
         if (!first || !(error instanceof ApiError) || error.code !== 'conflict') throw error;
         await loadAll(); // ほかの画面で変わっていた。新しい番号で、もう一度だけ送る
@@ -191,6 +189,11 @@ export function editPerson(id: string, patch: PersonPatch, keepalive = false): P
   job.then(done, done);
   return job;
 }
+export const editPerson = (id: string, patch: PersonPatch, keepalive = false): Promise<Person> =>
+  inLine(id, () => state.people.get(id), async (latest) => { const person = await api.patchPerson(latest, patch, keepalive); put({ person }); return person; });
+/** 名刺の一部を直す。送る番が来たときの最新の内容から作る。null を返せば送らない */
+export const editCard = (id: string, patch: (latest: Card) => CardPatch | null): Promise<Card> =>
+  inLine(id, () => state.cards.get(id), async (latest) => { const p = patch(latest); if (!p) return latest; const card = await api.patchCard(latest, p); put({ card }); return card; });
 
 /** 操作を実行する。食い違いがあれば読み直し、うまくいかなければ知らせる */
 export async function attempt<T>(job: () => Promise<T>): Promise<T | null> {

@@ -128,17 +128,18 @@ export function Menu({ open, onClose, items, anchor }: { open: boolean; onClose:
   );
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ComponentChildren }) {
-  const [shown, leaving] = useLeaving(open);
+/** tall は、中身が減っても高さを変えない。検索欄が下がって、キーボードに隠れるのを防ぐ */
+export function Sheet({ open, onClose, title, children, tall = false }: { open: boolean; onClose: () => void; title: string; children: ComponentChildren; tall?: boolean }) {
+  const [shown, leaving] = useLeaving(open), last = useLast(open ? { title, children } : null) ?? { title, children };
   useEscape(open, onClose);
   if (!shown) return null;
   const cls = leaving ? 'is-leaving' : '';
   return (
     <Front>
       <div class={`dim ${cls}`} onClick={onClose} />
-      <div class={`sheet ${cls}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div class="sh2"><h2>{title}</h2><button type="button" class="o" aria-label="閉じる" onClick={onClose}><Icon name="x" /></button></div>
-        <div class="sc">{children}</div>
+      <div class={`sheet ${tall ? 'tall' : ''} ${cls}`} role="dialog" aria-modal="true" aria-label={last.title}>
+        <div class="sh2"><h2>{last.title}</h2><button type="button" class="o" aria-label="閉じる" onClick={onClose}><Icon name="x" /></button></div>
+        <div class="sc">{last.children}</div>
       </div>
     </Front>
   );
@@ -213,6 +214,7 @@ export function useStack(depth: number, onBack: () => void) {
   useLayoutEffect(() => {
     const el = box.current!, grew = depth > seen.current;
     seen.current = depth;
+    busy.current = false; // 戻る途中でページが変わったら、その「戻る」は終わったことにする
     el.classList.toggle('deep', depth > 0);
     if (!depth) { clearTimeout(timer.current); el.classList.remove('sliding', 'rest'); return; }
     if (!grew) { set(0, false); rest(); return; }

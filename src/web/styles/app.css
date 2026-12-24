@@ -1,14 +1,20 @@
 :root{color-scheme:light dark;--bg:light-dark(#f1eff2,#0c090c);--pn:light-dark(#fff,#1d181c);--ink:light-dark(#1b151a,#f6f1f5);--dim:light-dark(#685d67,#aea2ac);--hair:light-dark(#1b151a1c,#ffffff1f);--fill:light-dark(#1b151a12,#ffffff1c);--ont:light-dark(#fff,#2a0f24);--seal:light-dark(#c93620,#ff7a60);--onseal:light-dark(#fff,#2b0c06);
 --ge:light-dark(#fffffff0,#ffffff57);--gs:light-dark(#1b151a29,#000a);--min:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;--ease:cubic-bezier(.3,1.25,.4,1);--sp:cubic-bezier(.4,0,.1,1)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}html:root[data-look=light]{color-scheme:light}html:root[data-look=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}html,body,#root{height:100%}:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}html,body,#root{height:100%}
+/* 端の余白。計算済みの長さとしてスクリプトからも読めるように、型を付ける。--lift は lib/fit.ts が入れる */
+@property --et{syntax:"<length>";inherits:true;initial-value:0px}@property --eb{syntax:"<length>";inherits:true;initial-value:0px}@property --el{syntax:"<length>";inherits:true;initial-value:0px}@property --st{syntax:"<length>";inherits:true;initial-value:0px}@property --sb{syntax:"<length>";inherits:true;initial-value:0px}
+:root{--et:env(safe-area-inset-top,0px);--eb:env(safe-area-inset-bottom,0px);--el:max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));--st:max(var(--et),var(--lift,0px));--sb:var(--eb)}
+html.nudge::after{content:"";position:absolute;top:0;left:0;width:1px;height:calc(100% + 2px);pointer-events:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
 button,input,textarea,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:start;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid var(--tint);outline-offset:2px}
 h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}[hidden]{display:none!important}a{color:inherit;text-decoration:none}
 svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:23px;height:23px;flex:none;display:block}
-.app{position:relative;height:100%;max-width:440px;margin:auto;background:var(--bg);overflow:hidden;isolation:isolate}
-@media(min-width:600px){body{background:light-dark(#d9d2d8,#000)}.app{height:min(100%,880px);top:max(0px,calc(50% - 440px));border-radius:44px}}
+.app{position:relative;height:100%;max-width:440px;margin:auto;background:var(--bg);overflow:hidden;isolation:isolate;touch-action:pan-x pan-y}
+/* 隠した部分がプログラムからも動かないようにする。入力欄に移ったときなどに、中身ごとずれるのを防ぐ */
+#root,.app,.stack,.layer{overflow:clip}
+@media(min-width:600px) and (min-height:501px){body{background:light-dark(#d9d2d8,#000)}.app{height:min(100%,880px);top:max(0px,calc(50% - 440px));border-radius:44px}}
 main,.ps{height:100%;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(120px + var(--sb));scrollbar-width:none}
 main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:translateY(8px)}}
 .o{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;transition:transform .3s var(--ease)}.gl:active{transform:scale(1.06)}.o,.cv .gl{position:relative}
@@ -93,14 +99,18 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .raw{padding:14px 16px;white-space:pre-wrap;font-size:14px;line-height:1.7;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}.kv b,.memo,.raw{user-select:text;-webkit-user-select:text}
 .kv a{display:contents}.del{color:var(--seal)}.sheet .body{padding:0 22px 6px;line-height:1.6}
 .app{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}input,textarea{user-select:text;-webkit-user-select:text}
-.layer{position:absolute;inset:0;overflow:hidden;background:var(--bg)}.layer[data-at=under],.layer[data-at=top]{will-change:auto}
-.front{display:contents}.stack{position:absolute;inset:0;overflow:hidden}.lst>li{content-visibility:auto;contain-intrinsic-size:auto 84px}.layer[data-at=under]{z-index:1}.layer[data-at=top]{z-index:2}.dots3{stroke-width:3}
+.layer{position:absolute;inset:0;background:var(--bg)}.layer[data-at=under],.layer[data-at=top]{will-change:auto}
+.front{display:contents}.stack{position:absolute;inset:0}.lst>li{content-visibility:auto;contain-intrinsic-size:auto 84px}.layer[data-at=under]{z-index:1}.layer[data-at=top]{z-index:2}.dots3{stroke-width:3}
 .dim.clear{background:none}.danger{background:var(--seal);color:var(--onseal)}.ghost{background:none;color:var(--tint)}.btn:disabled{opacity:.45;cursor:default}.act button:disabled{opacity:.4}
 .row.still{cursor:default}.busy{display:flex;align-items:center;justify-content:center;gap:12px;padding:18px;color:var(--dim);font-size:15px}.bulk{padding:0 16px 14px}.pad{padding:0 16px 6px}.gh.first{padding-top:0}.saved{padding:6px 24px 0;min-height:27px;font-size:13px;color:var(--dim);text-align:right}
 .gone{padding:14px 18px 6px}.gone+.gone{box-shadow:inset 0 .5px var(--hair)}.pv i{flex:1;aspect-ratio:91/55;border-radius:7px;background:linear-gradient(135deg,#1f5f8b 38%,#fff 38% 72%,#c93620 72%)}.pv i+i{background:linear-gradient(45deg,#17474a 55%,#e9d9a8 55%)}
 .got small{display:block;font-size:13px;opacity:.85;font-weight:400}.edit-crop{position:absolute;inset:0;background:var(--bg);z-index:3}.res img{width:100%;border-radius:8px;display:block;box-shadow:0 10px 30px var(--gs)}.res img.t{width:56%;margin:auto}
-.cv{z-index:3}.cv>video{background:#120d11}.bar .o,.bar .pill{flex:none}.case .ghost{margin-top:2px}.opt span svg{margin:0}
-@media(min-width:600px){.app{--st:0px;--sb:0px}}
+.cv{z-index:3}.cv>video{background:#120d11}.cv{touch-action:none}.bar .o,.bar .pill{flex:none}.case .ghost{margin-top:2px}.opt span svg{margin:0}
+@media(min-width:600px) and (min-height:501px){.app{--st:0px;--sb:0px}}
+/* iPhoneを横にしたとき。案内を出し、その裏では縦の配置を保つ。条件は lib/fit.ts と同じ */
+.turn{display:none}.turn svg{width:44px;height:44px}
+@media(orientation:landscape) and (max-height:500px) and (pointer:coarse){.app{width:var(--pw,100vh);height:var(--ph,100vw);max-width:none;margin:0;--st:var(--pt,0px);--sb:var(--pb,0px)}
+.turn{position:fixed;inset:0;z-index:30;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg);color:var(--dim);font-size:17px;touch-action:none}}
 .f textarea.lines{min-height:0;resize:none}.choose{margin-top:14px}.case .pick{padding:0 0 4px;margin:0 -2px}.case .pick button{background:var(--fill)}
 .unsaved{text-align:start;display:grid;gap:14px;max-height:52vh;overflow-y:auto;width:100%}.unsaved section{background:var(--pn);border-radius:22px;padding:16px;color:var(--ink)}.unsaved h2{font-size:16px;line-height:1.45}.unsaved section p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow-y:auto;margin:8px 0 12px;-webkit-user-select:text;user-select:text}.unsaved .note{padding:0}
 .tx>.mini{display:flex;flex-wrap:wrap;gap:0 20px}.case .pick{margin-bottom:12px}
@@ -109,4 +119,5 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .cap .o,.cap button{flex:none}.cap{flex-wrap:wrap;justify-content:center;gap:8px 14px}.cap button:disabled{opacity:.5}
 .msg .gl{--g1:rgb(18 13 17/.56);--g2:rgb(18 13 17/.44)}.msg .gd{width:264px}.msg .gd [aria-pressed=true]{color:#fff}.pad.tone{padding-top:14px}
 .auto{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:2px}.auto button{flex:none;min-height:44px;color:var(--tint);font-weight:500;font-size:15px}
+.sheet.tall{height:78%}.who h1,.who p,.tx b,.tx>span,.case h3,.al{overflow-wrap:anywhere}
 .none.few{padding:26px 30px 6px}.none.few b{font-size:16px;margin:0}

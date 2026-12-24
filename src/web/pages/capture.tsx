@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Quad } from '../lib/crop';
 import { cropper, type Cut } from '../lib/cropper';
+import type { Gains } from '../lib/tone';
 import { today } from '../lib/listing';
 import { sendUpload, setPrefs, state, toast, type Upload } from '../store';
 import { Icon } from '../ui/icon';
@@ -38,30 +39,42 @@ const release = (s: { url: string; look: string | null }) => { URL.revokeObjectU
 const drop = (s: Shot | null) => { if (s) { release(s); s.photo.close(); } };
 const urlOf = (bytes: Uint8Array<ArrayBuffer>): string => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
 
-async function make(photo: ImageBitmap, quad: Quad, turn: number): Promise<Shot> {
-  const cut = await cropper.cut(await createImageBitmap(photo), quad, turn);
+async function make(photo: ImageBitmap, quad: Quad, turn: number, gains: Gains | null): Promise<Shot> {
+  const cut = await cropper.cut(await createImageBitmap(photo), quad, turn, gains);
   return { photo, quad, turn, cut, url: urlOf(cut.full), look: cut.look && urlOf(cut.look) };
 }
 
 export function CapturePage({ onClose }: { onClose: () => void }) {
-  const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), picker = useRef<HTMLInputElement>(null), alive = useRef(true), photos = useRef<File[]>([]), importing = useRef(false), shooting = useRef(false);
+  const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), picker = useRef<HTMLInputElement>(null), alive = useRef(true), photos = useRef<File[]>([]), importing = useRef(false), shooting = useRef(false), asking = useRef(false), jobs = useRef(0);
   const [camera, setCamera] = useState<'starting' | 'on' | 'denied'>('starting'), [frame, setFrame] = useState<{ quad: Quad; w: number; h: number } | null>(null);
   const [front, setFront] = useState<Shot | null>(null), [editing, setEditing] = useState<{ photo: ImageBitmap; quad: Quad; turn: number; side: 'front' | 'back'; from: Shot | null } | null>(null), [busy, setBusy] = useState(false), [left, setLeft] = useState(0);
   const side = front ? 'back' : 'front';
+  /** 画像を扱っているあいだは、次の操作を受け付けない。重なることがあるので数で数える */
+  const hold = () => { jobs.current++; setBusy(true); }, free = () => { if (!--jobs.current) setBusy(false); };
+  /** 裏面には、表と同じ補正を使う */
+  const gainsFor = (at: 'front' | 'back') => (at === 'back' && front ? front.cut.light.gains : null);
 
   const startCamera = async () => {
-    if (stream.current || !alive.current) return;
+    if (stream.current || asking.current || !alive.current) return;
+    asking.current = true;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
-      if (!alive.current) return s.getTracks().forEach((t) => t.stop());
+      // 準備のあいだに撮影をやめたか、画面が隠れた。戻ってきたら、もう一度始める
+      if (!alive.current || document.visibilityState !== 'visible') return s.getTracks().forEach((t) => t.stop());
       stream.current = s;
+      // 電話などでカメラを取り上げられたら、止まった絵のままにせず、動かし直す
+      s.getVideoTracks()[0]!.addEventListener('ended', () => { if (stream.current === s) { stopCamera(); if (document.visibilityState === 'visible') void startCamera(); } });
       video.current!.srcObject = s;
       void video.current!.play().catch(() => {}); // 使えるようになるのは、映像が届いてから（onLoadedData）
     } catch {
       if (alive.current) setCamera('denied');
+    } finally {
+      asking.current = false;
     }
   };
   const stopCamera = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; if (alive.current) setCamera('starting'); };
+  /** 映像だけが止められたとき。動かせなければ、カメラから始め直す */
+  const onPause = () => { const v = video.current; if (v?.paused && stream.current && document.visibilityState === 'visible') v.play().catch(() => { if (stream.current) { stopCamera(); void startCamera(); } }); };
   useEffect(() => {
     alive.current = true;
     void startCamera();
@@ -108,24 +121,26 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   /** 四隅が見つかればそのまま切り抜き、見つからなければ指で合わせてもらう */
   const take = async (photo: ImageBitmap, at: 'front' | 'back') => {
     let failed = false;
-    setBusy(true);
+    hold();
     try {
-      const { quad, score } = await cropper.detect(await createImageBitmap(photo));
-      if (quad && score > 0.4) await keep(await make(photo, quad, 0), at);
+      const { quad, score } = await cropper.detect(await createImageBitmap(photo)), shot = quad && score > 0.4 ? await make(photo, quad, 0, gainsFor(at)) : null;
+      if (!alive.current) { shot ? drop(shot) : photo.close(); return; } // 待つあいだに撮影をやめた。登録しない
+      if (shot) await keep(shot, at);
       else setEditing({ photo, quad: middle(photo.width, photo.height), turn: 0, side: at, from: null });
     } catch {
       failed = true;
       photo.close();
       toast('この写真は使えませんでした');
+    } finally {
+      free();
     }
-    setBusy(false);
     // 裏面が使えなくても、待っている表面はそのまま残す
     if (failed && at === 'front' && importing.current) void nextPhoto();
   };
   const shoot = async () => {
     const v = video.current;
     // 続けて2度押しても、1枚だけ撮る
-    if (!v?.videoWidth || busy || shooting.current) return;
+    if (!v?.videoWidth || jobs.current || shooting.current) return;
     shooting.current = true;
     try { await take(await createImageBitmap(v), side); } catch { toast('撮れませんでした。もう一度お試しください'); } finally { shooting.current = false; }
   };
@@ -135,19 +150,22 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     const file = photos.current.shift();
     setLeft(photos.current.length);
     importing.current = file !== undefined;
-    if (!file) return;
-    let photo: ImageBitmap;
+    if (file) await openThen(file, 'front', () => void nextPhoto());
+  };
+  /** 写真を開いてから切り抜く。開き終わるまでのあいだも、シャッターや「裏はなし」を押させない */
+  const openThen = async (file: File, at: 'front' | 'back', failed: () => void) => {
+    hold();
     try {
-      photo = await openPhoto(file);
-    } catch {
-      toast('この写真は開けませんでした');
-      return void nextPhoto();
+      const photo = await openPhoto(file).catch(() => null);
+      if (photo) await take(photo, at);
+      else { toast('この写真は開けませんでした'); failed(); }
+    } finally {
+      free();
     }
-    await take(photo, 'front');
   };
   const onFiles = (files: File[]) => {
     if (!files.length) return;
-    if (front && files.length === 1) return void openPhoto(files[0]!).then((p) => take(p, 'back'), () => toast('この写真は開けませんでした'));
+    if (front && files.length === 1) return void openThen(files[0]!, 'back', () => {});
     // 読み込みの途中で選び足したら、後ろに並べる
     const all = [...photos.current, ...files], over = all.length - MAX_PHOTOS;
     if (over > 0) toast(`一度に読み込めるのは${MAX_PHOTOS}枚までです。残りの${over}枚は、後でもう一度選んでください`);
@@ -172,22 +190,22 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   };
   const finishEdit = async (quad: Quad, turn: number) => {
     const { photo, side: at, from } = editing!;
-    setBusy(true);
+    hold();
     try {
-      const shot = await make(photo, quad, turn);
+      const shot = await make(photo, quad, turn, gainsFor(at));
       if (from) release(from);
       setEditing(null);
       await keep(shot, at);
     } catch {
       toast('うまく切り抜けませんでした');
     }
-    setBusy(false);
+    free();
   };
   const waiting = waitingCount();
   return (
     <>
     <div class="cv" inert={editing !== null}>
-      <video ref={video} playsInline muted autoplay onLoadedData={() => setCamera('on')} />
+      <video ref={video} playsInline muted autoplay onLoadedData={() => setCamera('on')} onPause={onPause} />
       {frame && <svg viewBox={`0 0 ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon points={frame.quad.map((p) => p.map(Math.round).join(',')).join(' ')} style={{ strokeWidth: frame.w / 110 }} /></svg>}
       <div class="bar a">
         <RoundButton icon="x" label="撮影をやめる" onClick={close} />
@@ -205,13 +223,13 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       </div>
       <input ref={picker} type="file" accept="image/*" multiple hidden aria-label="写真を選ぶ" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
     </div>
-    {editing && <Editor {...editing} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
+    {editing && <Editor {...editing} gains={gainsFor(editing.side)} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
     </>
   );
 }
 
 /** 切り抜きを直す。四隅を指で動かし、90度ずつ回せる */
-function Editor({ photo, quad: start, turn: startTurn, found, importing, busy, onKeep, onDiscard, onDone }: { photo: ImageBitmap; quad: Quad; turn: number; found: boolean; importing: boolean; busy: boolean; onKeep: () => void; onDiscard: () => void; onDone: (quad: Quad, turn: number) => void }) {
+function Editor({ photo, quad: start, turn: startTurn, gains, found, importing, busy, onKeep, onDiscard, onDone }: { photo: ImageBitmap; quad: Quad; turn: number; gains: Gains | null; found: boolean; importing: boolean; busy: boolean; onKeep: () => void; onDiscard: () => void; onDone: (quad: Quad, turn: number) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null), pad = useRef<SVGSVGElement>(null), hold = useRef(-1), job = useRef(0), shown = useRef<{ url: string; look: string | null } | null>(null);
   const [quad, setQuad] = useState<Quad>(start), [turn, setTurn] = useState(startTurn), [preview, setPreview] = useState<{ url: string; look: string | null } | null>(null);
   const { width: w, height: h } = photo, r = Math.max(w, h) / 30;
@@ -224,7 +242,7 @@ function Editor({ photo, quad: start, turn: startTurn, found, importing, busy, o
   const render = async (q: Quad, t: number) => {
     const mine = ++job.current;
     try {
-      const { full, look } = await cropper.cut(await createImageBitmap(photo), q, t), next = { url: urlOf(full), look: look && urlOf(look) };
+      const { full, look } = await cropper.cut(await createImageBitmap(photo), q, t, gains), next = { url: urlOf(full), look: look && urlOf(look) };
       if (mine !== job.current) return release(next);
       if (shown.current) release(shown.current);
       shown.current = next;

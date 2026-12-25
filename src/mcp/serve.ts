@@ -22,14 +22,14 @@ function clue(request: Request, env: AccessEnv): Record<string, unknown> {
 /** ブラウザーから来た要求なら、このアドレスかClaudeのものだけを受ける。Claudeのサーバーからの要求には、Origin は付かない */
 const friendly = (request: Request, url: URL): boolean => { const origin = request.headers.get('Origin'); return origin === null || [url.origin, 'https://claude.ai', 'https://claude.com'].includes(origin); };
 
-export function serve<E extends AccessEnv>(title: string, load: (env: E) => Promise<Shelf>): ExportedHandler<E> {
+export function serve<E extends AccessEnv>(title: string, load: (env: E, id?: string) => Promise<Shelf>): ExportedHandler<E> {
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
       try {
         await requireOwner(request, env);
         if (!friendly(request, url)) throw new HttpError(403, 'cross_site');
-        if (url.pathname === '/mcp') return secure(await answer(request, { info: { name: 'meishi', title, version }, instructions: INSTRUCTIONS, tools: TOOLS, load: () => load(env), note: (event) => log({ event: 'tool', ...event }) }), 'data');
+        if (url.pathname === '/mcp') return secure(await answer(request, { info: { name: 'meishi', title, version }, instructions: INSTRUCTIONS, tools: TOOLS, load: (id) => load(env, id), note: (event) => log({ event: 'tool', ...event }) }), 'data');
         // 設定を確かめるために、ブラウザーで開いたとき
         if (url.pathname === '/' && request.method === 'GET') return secure(new Response(`${title}と、Claudeをつなぐ入口です。ログインできています。\nClaudeのコネクターには、このアドレスの最後に /mcp を付けて登録してください。\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }), 'data');
         throw new HttpError(404, 'not_found');

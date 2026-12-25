@@ -184,9 +184,11 @@ npm run release:demo
 DEMO_AT=https://meishi-demo.business-card-management-app.workers.dev/ npx playwright test demo
 ```
 
-## Claudeとつなぐ（お試し中）
+## Claudeとつなぐ
 
-架空の名刺だけを返す入口を、名刺アプリとは別に置く。画面での操作は、iPhoneのSafariでもできる。
+Claudeのアプリから名刺を探すための入口を、名刺アプリとは別に置く。見るだけで、書き換えはできない。使わなければ、この章は飛ばしてよい。画面での操作は、iPhoneのSafariでもできる。
+
+先に、Claudeの設定で、会話を学習に使わせない設定にしておく。
 
 **1. 入口を公開する**
 
@@ -231,5 +233,7 @@ npx wrangler secret put OWNER_EMAIL --config wrangler.mcp.jsonc
 
 **4. Claudeに登録する**
 [claude.ai のコネクターの画面](https://claude.ai/customize/connectors)で「+ Add」→「Add custom connector」を選び、入口のアドレスの最後に `/mcp` を付けて入れる。ログインの方法は、見つかったもの（OAuth）のままでよい。
+
+新しい会話で「名刺アプリで、先月会った人は？」のように聞いて、答えが返れば完了。
 
 やめるときは、同じ画面でコネクターを外す。Cloudflare側では、アプリの **Revoke existing tokens** で、渡したトークンを取り消せる。

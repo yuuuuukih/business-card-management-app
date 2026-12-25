@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { unstable_readConfig } from 'wrangler';
-import { fiction } from '../src/mcp/fiction';
-import { detail, PAGE, search, summary, type Shelf } from '../src/mcp/people';
-import { emptyCardData, type Card, type Person } from '../src/shared/model';
+import { detail, PAGE, search, summary, type Paper, type Shelf, type Who } from '../src/mcp/people';
+import { emptyCardData } from '../src/shared/model';
+import { cleanText } from '../src/shared/text';
 import { AUD, OWNER, TEAM } from './harness';
+import { SECRET } from './mcp-fiction';
 import { MCP_ORIGIN, META, NEW, startMcp } from './mcp-harness';
 
 let mcp: Awaited<ReturnType<typeof startMcp>>;
@@ -56,8 +57,8 @@ describe('本人だけが使える', () => {
 
 describe('話し方', () => {
   test('前の版: あいさつをして、道具の一覧を受け取り、使う', async () => {
-    for (const version of ['2025-11-25', '2025-06-18', '2025-03-26']) {
-      const hello = (await (await mcp.post({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'x', version: '1' } } })).json()) as any, h: Record<string, string> = version === '2025-03-26' ? {} : { 'MCP-Protocol-Version': version };
+    for (const version of ['2025-11-25', '2025-06-18']) {
+      const hello = (await (await mcp.post({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'x', version: '1' } } })).json()) as any, h: Record<string, string> = version === '2025-06-18' ? {} : { 'MCP-Protocol-Version': version };
       assert.equal(hello.result.protocolVersion, version);
       assert.deepEqual(hello.result.capabilities, { tools: {} });
       assert.equal(hello.result.serverInfo.name, 'meishi');
@@ -71,7 +72,7 @@ describe('話し方', () => {
     }
   });
   test('前の版: 知らない版で話しかけられたら、話せる一番新しい前の版を答える', async () => {
-    for (const v of ['2024-11-05', NEW, 7]) assert.equal(((await (await mcp.post({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: v } })).json()) as any).result.protocolVersion, '2025-11-25');
+    for (const v of ['2024-11-05', '2025-03-26', NEW, 7]) assert.equal(((await (await mcp.post({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: v } })).json()) as any).result.protocolVersion, '2025-11-25');
   });
   test('新しい版: あいさつなしで使える', async () => {
     const discover = await mcp.ask('server/discover');
@@ -132,9 +133,25 @@ describe('道具', () => {
     assert.match(one.名刺[0].住所, /見本町/);
     assert.match(one.メモ, /深煎り/);
   });
-  test('承認を待つ名刺は出さない', async () => {
-    assert.ok(!/藤原|うみかぜ/.test((await mcp.use('search_people')).text));
-    for (const words of ['藤原', 'うみかぜ']) assert.equal((await mcp.use('search_people', { words })).data.見つかった人数, 0);
+  test('承認待ち、ゴミ箱、名刺の全文、URL、画像の置き場所は、どの道具でも出さない', async () => {
+    const all = await mcp.use('search_people'), texts = [all.text, (await mcp.use('summarize_people')).text];
+    for (const p of all.data.人) texts.push((await mcp.use('get_person', { id: p.id })).text);
+    assert.ok(texts.length > 10 && texts.some((t) => t.includes('03-0000-0142')));
+    for (const hidden of [...Object.values(SECRET), '塵箱', '承認 待子', '藤原', 'うみかぜ']) assert.ok(!texts.some((t) => t.includes(hidden)), hidden);
+    for (const words of ['藤原', 'うみかぜ', '塵箱', SECRET.waiting, SECRET.rawText]) assert.equal((await mcp.use('search_people', { words })).data.見つかった人数, 0, words);
+  });
+  test('ゴミ箱の人や名刺のある人の番号を直接指定しても、ゴミ箱の中身は出ない', async () => {
+    const db = await mcp.mf.getD1Database('DB'), { results } = await db.prepare('SELECT id FROM people WHERE deleted_at IS NOT NULL').all<{ id: string }>();
+    assert.equal(results.length, 2);
+    for (const { id } of results) assert.ok((await mcp.use('get_person', { id })).failed);
+    for (const { id } of (await db.prepare('SELECT id FROM cards').all<{ id: string }>()).results.slice(0, 3)) assert.ok((await mcp.use('get_person', { id })).failed, '名刺の番号では引けない');
+  });
+  test('使っても、データベースの中身は1文字も変わらない', async () => {
+    const before = await mcp.everything(), { data } = await mcp.use('search_people');
+    await mcp.use('get_person', { id: data.人[0].id });
+    await mcp.use('summarize_people');
+    await mcp.use('search_people', { words: "'; DROP TABLE people; --" });
+    assert.equal(await mcp.everything(), before);
   });
   test('全体の内訳がわかる', async () => {
     const { data } = await mcp.use('summarize_people'), { data: all } = await mcp.use('search_people');
@@ -142,10 +159,21 @@ describe('道具', () => {
     assert.deepEqual([data.タグごとの人数['展示会2026'], data.人数の多い会社['青葉精機'], data.最後に名刺をもらった月ごとの人数['不明']], [2, 4, 1]);
   });
   test('入力の誤りは、直し方がわかる形で返す', async () => {
-    for (const [name, args] of [['search_people', { industry: '農業' }], ['search_people', { receivedFrom: '先月' }], ['search_people', { receivedFrom: '2026-02-30' }], ['search_people', { phone: '090' }], ['get_person', {}], ['get_person', { id: "' OR 1=1" }], ['get_person', { id: crypto.randomUUID() }]] as const) {
+    for (const [name, args] of [['search_people', { industry: '農業' }], ['search_people', { receivedFrom: '先月' }], ['search_people', { receivedFrom: '2026-02-30' }], ['search_people', { phone: '090' }], ['search_people', { words: '・' }], ['search_people', { words: '\u200b - ' }], ['search_people', { tag: '展示会' }], ['search_people', { receivedFrom: '2026-12-02', receivedTo: '2026-12-01' }], ['get_person', {}], ['get_person', { id: "' OR 1=1" }], ['get_person', { id: crypto.randomUUID() }]] as const) {
       const r = await mcp.use(name, args);
       assert.ok(r.failed && r.text.length > 10, JSON.stringify(args));
     }
+  });
+  test('ないタグを頼まれたら、使えるタグを伝える', async () => assert.match((await mcp.use('search_people', { tag: '展示会' })).text, /展示会2026/));
+  test('データベースを読めないときは、内部の理由を出さずに、読めなかったと伝える', async () => {
+    const other = await startMcp();
+    try {
+      await (await other.mf.getD1Database('DB')).prepare('ALTER TABLE cards RENAME TO moved').run();
+      const r = await other.use('search_people');
+      assert.ok(r.failed && /読めませんでした/.test(r.text) && !/cards|SQL|D1/i.test(r.text), r.text);
+      assert.match(other.logs.join('\n'), /"tool":"search_people","ok":false,"error":"\w+"/);
+      assert.ok(!/no such table|cards/.test(other.logs.join('\n')));
+    } finally { await other.stop(); }
   });
   test('使った記録に、探した言葉や結果を残さない', async () => {
     await mcp.use('search_people', { words: '髙橋' });
@@ -156,30 +184,66 @@ describe('道具', () => {
 });
 
 describe('見せる内容の決まり', () => {
-  const person = (n: number, over: Partial<Person> = {}): Person => ({ id: `p${n}`, name: `人${n}`, kana: '', romaji: '', industry: 'その他', occupation: 'その他', memo: '', tags: [], createdAt: 0, updatedAt: 0, version: 1, ...over });
-  const card = (n: number, over: Partial<Card> = {}): Card => ({ id: `c${n}`, personId: `p${n}`, status: 'filed', error: null, receivedOn: '2026-12-01', capturedAt: 0, isCurrent: true, hasBack: false, toned: false, unseen: false, data: { ...emptyCardData(), rawText: '名刺の全文', urls: ['https://example.com/'] }, updatedAt: 0, version: 1, ...over });
+  const who = (n: number, over: Partial<Who> = {}): Who => ({ id: `p${n}`, name: `人${n}`, kana: '', romaji: '', industry: 'その他', occupation: 'その他', memo: '', tags: [], ...over });
+  const paper = (n: number, over: Partial<Paper> = {}): Paper => ({ personId: `p${n}`, receivedOn: '2026-12-01', isCurrent: true, data: emptyCardData(), ...over });
+  const find = (shelf: Shelf, q: Parameters<typeof search>[1]) => { const r = search(shelf, q); assert.ok(typeof r === 'object', String(r)); return r; };
+  const at = (over: Partial<Paper['data']>) => ({ ...emptyCardData(), ...over }), side = (over: object) => ({ ...emptyCardData().ja, ...over });
+  test('過去の名刺の業種と、新しい名刺の日付が、混ざって一致しない', () => {
+    const shelf: Shelf = { people: [who(1, { industry: 'IT', occupation: '企画' })], papers: [paper(1, { receivedOn: '2024-05-01', isCurrent: false, data: at({ industry: '製造', occupation: '営業' }) }), paper(1, { receivedOn: '2026-11-10', data: at({ industry: 'IT', occupation: '企画' }) })], tags: [] }, november = { receivedFrom: '2026-11-01', receivedTo: '2026-11-30' };
+    assert.equal(find(shelf, { industry: '製造', ...november }).見つかった人数, 0);
+    assert.equal(find(shelf, { occupation: '営業', ...november }).見つかった人数, 0);
+    assert.equal(find(shelf, { industry: 'IT', occupation: '企画', ...november }).見つかった人数, 1);
+    assert.deepEqual(summary(shelf).業種ごとの人数, { IT: 1 });
+  });
+  test('よく似た名前のタグを取り違えない。ぴったりのものがなければ、書き方の違いを許す', () => {
+    const shelf: Shelf = { people: [who(1, { tags: ['a'] }), who(2, { tags: ['b'] }), who(3, { tags: ['c'] })], papers: [], tags: [{ id: 'a', name: '2026.1.11' }, { id: 'b', name: '2026.11.1' }, { id: 'c', name: 'Expo 2026' }] }, names = (tag: string) => find(shelf, { tag }).人?.map((p) => p.氏名);
+    assert.deepEqual([names('2026.1.11'), names('２０２６.11.1'), names('expo2026')], [['人1'], ['人2'], ['人3']]);
+  });
+  test('見えない文字の付いた言葉でも探せる。階層や業種の名前は、言葉では一致しない', () => {
+    const shelf: Shelf = { people: [who(1, { name: '辻 一郎', industry: 'IT' })], papers: [paper(1)], tags: [] };
+    assert.deepEqual(['辻\u{E0100}', '\u200b辻', '担当', 'IT'].map((words) => find(shelf, { words }).見つかった人数), [1, 1, 0, 0]);
+  });
+  test('日本語と英語の両方がある名刺では、英語の側も落とさない', () => {
+    const shelf = (ja: object, en: object): Shelf => ({ people: [who(1)], papers: [paper(1, { data: at({ ja: side(ja), en: side(en) }) })], tags: [] }), one = (ja: object, en: object) => detail(shelf(ja, en), 'p1')!.名刺![0]! as any;
+    const both = one({ name: '山田', company: '青葉', address: '東京' }, { company: 'Aoba', title: 'Manager', address: 'Tokyo' });
+    assert.deepEqual([both.会社, both.役職, both.住所, both.英語の記載], ['青葉', 'Manager', '東京', { 会社: 'Aoba', 住所: 'Tokyo' }]);
+    const only = one({}, { name: 'Emily', company: 'North', address: 'Portland' });
+    assert.deepEqual([only.会社, only.住所, only.英語の記載], ['North', 'Portland', undefined]);
+  });
   test('多いときは区切り、続きを見られる', () => {
-    const shelf: Shelf = { people: Array.from({ length: 120 }, (_, i) => person(i)), cards: Array.from({ length: 120 }, (_, i) => card(i)), tags: [] }, seen = new Set<string>();
+    const shelf: Shelf = { people: Array.from({ length: 120 }, (_, i) => who(i)), papers: Array.from({ length: 120 }, (_, i) => paper(i)), tags: [] }, seen = new Set<string>();
     let next: number | null | undefined = 0, pages = 0;
-    while (next !== undefined && next !== null) { const r = search(shelf, { offset: next }); r.人?.forEach((p) => seen.add(p.id!)); next = r.続きの位置; pages++; assert.ok(r.人!.length <= PAGE); }
+    while (next !== undefined && next !== null) { const r = find(shelf, { offset: next }); r.人?.forEach((p) => seen.add(p.id!)); next = r.続きの位置; pages++; assert.ok(r.人!.length <= PAGE); }
     assert.deepEqual([seen.size, pages], [120, 3]);
   });
-  test('登録前の名刺が混ざって渡されても、見せない。全文とURLは出さない', () => {
-    const shelf: Shelf = { people: [person(1)], cards: [card(1), card(1, { status: 'review', data: { ...emptyCardData(), ja: { ...emptyCardData().ja, company: '秘密' } } })], tags: [] };
-    for (const out of [search(shelf, {}), detail(shelf, 'p1'), summary(shelf)]) assert.ok(!/秘密|全文|example\.com/.test(JSON.stringify(out)));
-  });
   test('長いメモは一覧では途中までにし、1人を選べば全文を返す', () => {
-    const memo = '𠮷'.repeat(1000), shelf: Shelf = { people: [person(1, { memo })], cards: [card(1)], tags: [] }, head = search(shelf, {}).人![0]!.メモ!;
+    const memo = '𠮷'.repeat(1000), shelf: Shelf = { people: [who(1, { memo })], papers: [paper(1)], tags: [] }, head = find(shelf, {}).人![0]!.メモ!;
     assert.ok(head.length < 400 && head.isWellFormed());
     assert.equal(detail(shelf, 'p1')!.メモ, memo);
   });
-  test('お試しの名刺は、呼ぶたびに同じ番号になる', () => assert.deepEqual(fiction(1e12).people.map((p) => p.id), fiction(2e12).people.map((p) => p.id)));
+  test('言葉は、隣の項目や隣の人とつながって一致しない', () => {
+    const shelf: Shelf = { people: [who(1, { name: '山田', kana: 'やまだ', memo: '赤い' }), who(2, { name: '太郎', memo: '靴' })], papers: [paper(1), paper(2)], tags: [] };
+    const found = (words: string) => find(shelf, { words }).見つかった人数;
+    assert.deepEqual(['山田', '赤い 山田', '田やま', '赤い靴', '太郎 赤い'].map(found), [1, 1, 0, 0, 0]);
+    // 境目に使う文字は、取り込むときに取り除いている
+    assert.equal(cleanText('a\u0001b\u0002c', 10), 'abc');
+  });
+  test('名刺のない人やタグの消えた人がいても止まらない', () => {
+    const shelf: Shelf = { people: [who(1, { tags: ['ない番号'] })], papers: [paper(9)], tags: [] };
+    assert.deepEqual([find(shelf, {}).見つかった人数, find(shelf, { words: '人1' }).見つかった人数, detail(shelf, 'p1')!.氏名, detail(shelf, 'p9')], [1, 1, '人1', null]);
+    assert.equal(summary(shelf).最後に名刺をもらった月ごとの人数['不明'], 1);
+    assert.equal(find({ people: [], papers: [], tags: [] }, { words: 'あ' }).見つかった人数, 0);
+  });
 });
 
-test('お試しの入口は、本物のデータにもAIにもつながらない', () => {
-  const raw = readFileSync('wrangler.mcp.jsonc', 'utf8'), c = unstable_readConfig({ config: 'wrangler.mcp.jsonc' }) as any;
-  assert.deepEqual(Object.keys(JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ''))), ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'observability']);
-  assert.deepEqual([c.name, c.preview_urls, c.observability.logs.invocation_logs], ['meishi-mcp', false, false]);
-  assert.match(c.main, /src\/mcp\/trial\.ts$/);
-  for (const f of readdirSync('src/mcp')) assert.ok(!/(?<!async )\bfetch\(|anthropic|INSERT|UPDATE|DELETE FROM|env\.(DB|IMAGES|READ_QUEUE)/.test(readFileSync(`src/mcp/${f}`, 'utf8')), f);
+test('Claudeからの入口がつなぐのは、名刺アプリのデータベースだけ。書き込む命令はどこにもない', () => {
+  const raw = readFileSync('wrangler.mcp.jsonc', 'utf8'), c = unstable_readConfig({ config: 'wrangler.mcp.jsonc' }) as any, app = unstable_readConfig({ config: 'wrangler.jsonc' }) as any;
+  assert.deepEqual(Object.keys(JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ''))), ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'd1_databases', 'observability']);
+  assert.deepEqual([c.name, c.preview_urls, c.observability.logs.invocation_logs, c.d1_databases.length, c.d1_databases[0].database_id], ['meishi-mcp', false, false, 1, app.d1_databases[0].database_id]);
+  assert.ok(!('migrations_dir' in JSON.parse(raw.replace(/^\s*\/\/.*$/gm, '')).d1_databases[0]), 'データの形を変えるのは、名刺アプリの公開だけ');
+  for (const f of readdirSync('src/mcp')) {
+    const text = readFileSync(`src/mcp/${f}`, 'utf8');
+    assert.ok(!/(?<!async )\bfetch\(|anthropic|\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|PRAGMA|ATTACH)\b|\bDB\.exec\(|IMAGES|READ_QUEUE|worker\/(store|api|jobs|reader)/.test(text), f);
+    if (f !== 'store.ts') assert.ok(!/\bDB\b|\.prepare\(/.test(text), `${f}: データベースに触るのは store.ts だけ`);
+  }
 });

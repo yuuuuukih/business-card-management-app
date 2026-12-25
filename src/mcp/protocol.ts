@@ -4,16 +4,16 @@ import { z } from 'zod';
 import type { Shelf } from './people';
 import type { Tool } from './tools';
 
-export const MODERN: readonly string[] = ['2026-07-28'], LEGACY: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26'];
+export const MODERN: readonly string[] = ['2026-07-28'], LEGACY: readonly string[] = ['2025-11-25', '2025-06-18'];
 const KEY = 'io.modelcontextprotocol/', VERSION_HEADER = 'MCP-Protocol-Version', MAX_BYTES = 64_000;
 
 export interface Server {
   info: { name: string; title: string; version: string };
   instructions: string;
   tools: Tool[];
-  load: () => Promise<Shelf>;
+  load: (id?: string) => Promise<Shelf>;
   /** 使われたことの記録。名刺の内容や探した言葉は渡さない */
-  note: (event: { tool: string; ok: boolean }) => void;
+  note: (event: { tool: string; ok: boolean; error?: string }) => void;
 }
 
 const Message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.string().max(200), z.number()]).optional(), method: z.string().max(100).optional(), params: z.record(z.string(), z.unknown()).optional() });
@@ -46,9 +46,19 @@ function unwrap(value: string | null): string | null {
 async function callTool(server: Server, params: Record<string, unknown>): Promise<object | null> {
   const tool = server.tools.find((t) => t.name === params['name']);
   if (!tool) return null;
-  const args = tool.input.safeParse(params['arguments'] ?? {}), result = args.success ? tool.run(args.data as never, await server.load()) : `入力に誤りがあります。\n${z.prettifyError(args.error)}`, ok = typeof result !== 'string';
-  server.note({ tool: tool.name, ok });
-  return { content: [{ type: 'text', text: ok ? JSON.stringify(result) : result }], isError: !ok };
+  const say = (result: object | string, error?: string): object => {
+    const ok = typeof result !== 'string';
+    server.note({ tool: tool.name, ok, ...(error ? { error } : {}) });
+    return { content: [{ type: 'text', text: ok ? JSON.stringify(result) : result }], isError: !ok };
+  };
+  const args = tool.input.safeParse(params['arguments'] ?? {});
+  if (!args.success) return say(`入力に誤りがあります。\n${z.prettifyError(args.error)}`);
+  try {
+    return say(tool.run(args.data as never, await server.load(tool.only?.(args.data as never))));
+  } catch (error) {
+    // 理由の文には、内部の情報が入ることがある。記録にも種類だけを残す
+    return say('名刺のデータを読めませんでした。少し待ってから、もう一度試してください。', error instanceof Error ? error.name : 'unknown');
+  }
 }
 
 export async function answer(request: Request, server: Server): Promise<Response> {

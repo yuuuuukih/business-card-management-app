@@ -22,7 +22,7 @@
 
 画像の名刺と人物は、すべて架空のものです。
 
-最新バージョンは **1.8.2** です。変更の内容は[変更の記録](docs/changelog.md)にあります。
+最新バージョンは **1.9.0** です。変更の内容は[変更の記録](docs/changelog.md)にあります。
 
 ## できること
 
@@ -46,6 +46,10 @@
 - 選んだ人だけを、1人ずつ渡せる。ふりがな、会社、部署、役職、電話の種類も入る
 - メモ、タグ、名刺の画像は渡さない
 
+**Claudeから探す**
+- Claudeのアプリで「先月会った製造業の人は？」のように聞くと、名刺とメモから探して答える
+- 見るだけで、書き換えはできない。名刺の画像は渡さず、電話、メール、住所は1人を選んだときだけ見せる
+
 **使い心地**
 - 一覧の人を長押しすると、小さなウィンドウで中身を見ながら、直す、まとめる、ゴミ箱へ移すなどができる
 - 名刺の画像を押すと裏返る。画面の上部か、開いている一覧のタブを押すと、一番上まで戻る
@@ -67,7 +71,6 @@
 |---|---|
 | **すべてのデータの書き出し** | 名刺の情報（CSV）と画像を、まとめて取り出す |
 | **英語への切り替え** | アプリの表示を、日本語と英語で切り替える |
-| **Claudeとの接続** | 「先月会った製造業の人は？」のように、Claudeから名刺を探す。見るだけで、書き換えはできない |
 
 その後に考えていること:
 - 1枚の写真から、複数の名刺を取り込む
@@ -89,6 +92,8 @@ iPhoneのホーム画面から開くWebアプリです。Cloudflareの無料枠�
 iPhone ── Cloudflare Access（ログイン）── Worker ─┬─ D1（名刺の情報）
                                                   ├─ R2（画像）
                                                   └─ Queue ── Claude API（読み取り）
+
+Claudeアプリ ─── Cloudflare Access（ログイン）── 別のWorker（見るだけ）── D1
 ```
 
 | 文書 | 内容 |
@@ -215,7 +220,7 @@ https://github.com/yuuuuukih/business-card-management-app を、私専用の名�
 | 色 | `src/web/lib/theme.ts`、`src/web/styles/ui.css` | − |
 | ゴミ箱に残す日数 | `src/shared/constants.ts` の `TRASH_DAYS` | − |
 | 公開デモ | `src/demo/`、`wrangler.demo.jsonc` | 自分用のアプリには要らない。出すなら、アドレスを `vite.config.ts`、`scripts/release-demo.mjs`、READMEの3か所で直す |
-| Claudeからの入口（お試し中） | `src/mcp/`、`wrangler.mcp.jsonc` | 要らなければ、公開しなければよい。手順は `docs/setup.md` の最後 |
+| Claudeからの入口 | `src/mcp/`、`wrangler.mcp.jsonc` | 要らなければ、公開しなければよい。手順は `docs/setup.md` の最後 |
 
 変えたら、`package.json` の番号、`docs/changelog.md`、READMEの最新バージョンをそろえて上げ、`npm run release` で公開します。そろっていなければ、テストが教えます。
 
@@ -265,7 +270,7 @@ npm run dev
 | `node scripts/readme-shots.mjs` | このページの画像を撮り直す |
 | `node scripts/demo-cards.mjs` | デモの架空の名刺を描き直す（内容は`src/demo/sample.ts`） |
 | `npm run release:demo` | デモを確かめて公開する。本番には影響しない |
-| `npm run release:mcp` | Claudeからつなぐ入口（お試し中。架空の名刺だけ）を確かめて公開する。本番には影響しない |
+| `npm run release:mcp` | Claudeから名刺を探すための入口を、確かめて公開する。名刺アプリの画面には影響しない |
 | `npm run release` | すべて確かめてから公開する |
 
 ```

@@ -55,6 +55,7 @@ for (const group of ['高髙', '崎﨑嵜碕埼', '辺邊邉', '斎齋斉齊', '
   const [head, ...rest] = [...group];
   for (const c of rest) VARIANTS[c] = head!;
 }
+const VARIANT = new RegExp(`[${Object.keys(VARIANTS).join('')}]`, 'gu');
 
 // よみをローマ字にする。日本語だけの名刺と、英語だけの名刺を見比べるために使う
 const ROMAJI: Record<string, string> = {};
@@ -79,10 +80,7 @@ const kata = (s: string) => s.replace(/[\u30A1-\u30F6]/g, (c) => String.fromChar
 
 /** 照合用の形。全角半角、大文字小文字、空白、カタカナ、異体字の違いをなくす */
 export function fold(value: string): string {
-  const base = kata(value.normalize('NFKC').toLowerCase()).replace(/[\s・･.,'’\-‐－_]/g, '');
-  let out = '';
-  for (const c of base) out += VARIANTS[c] ?? c;
-  return out;
+  return kata(value.normalize('NFKC').toLowerCase()).replace(/[\s・･.,'’\-‐－_]/g, '').replace(VARIANT, (c) => VARIANTS[c]!);
 }
 
 /** 会社名から法人の種類を外す。監査法人や学校法人は、名前の一部なので残す */

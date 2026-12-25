@@ -419,7 +419,7 @@ test.describe('連絡先に追加', () => {
     await start(page);
     await expect(sheet(page).getByText('Emily Carter（エミリー カーター）')).toBeVisible();
     const [file] = await Promise.all([page.waitForEvent('download'), go(page).tap()]);
-    expect(file.suggestedFilename()).toBe('Emily Carter.vcf');
+    expect(file.suggestedFilename()).toMatch(/^Emily[ _]Carter\.vcf$/); // 空白の扱いは、ブラウザーによって違う
     expect(readFileSync(await file.path(), 'utf8')).toMatch(/\r\nN:Carter;Emily;;;\r\n/);
     await expect(sheet(page)).toHaveCount(0);
     await page.evaluate(() => Object.defineProperty(navigator, 'standalone', { configurable: true, value: true }));

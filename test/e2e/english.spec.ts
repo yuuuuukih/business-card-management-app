@@ -17,6 +17,7 @@ const PEOPLE = [
 const JAPANESE = /[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}\u3001-\u303F\u30FB\uFF01-\uFF5E]/u.source;
 /** 訳し忘れと、文字のはみ出しがないこと。name は、失敗したときに分かるようにする画面の名前 */
 async function english(page: Page, name: string, scope?: string): Promise<void> {
+  if (scope) await expect(page.locator(scope).first(), name).toBeVisible(); // 開いていないものを、調べたことにしない
   const bad = await page.evaluate((source) => {
     const ja = new RegExp(source, 'u'), out: string[] = [], app = document.getElementById('app')!, own = ['日本語']; // 言語の名前だけは、その言語で書く
     const look = (where: string, text: string | null) => { if (text && ja.test(text) && !own.includes(text.trim())) out.push(`日本語が残っている（${where}）: ${text.trim().slice(0, 60)}`); };
@@ -37,6 +38,8 @@ async function english(page: Page, name: string, scope?: string): Promise<void> 
   expect(bad, name).toEqual([]);
   if (scope) await audit(page, scope);
 }
+/** 一覧を上に戻す。ボタンが上端に半分隠れた位置で押すと、メニューではなく「一番上へ戻る」が働く */
+const rewind = async (page: Page) => { await page.locator('main').evaluate((e) => { e.scrollTop = 0; }); await settled(page); };
 const top = (page: Page) => page.locator('.layer[data-at=top]');
 const press = async (page: Page, name: string | RegExp, at = page.locator('#app')) => { await at.getByRole('button', { name, exact: true }).first().tap(); await settled(page); };
 const choose = async (page: Page, name: string) => { await page.getByRole('menuitem', { name, exact: true }).tap(); await settled(page); };
@@ -62,12 +65,14 @@ test.describe('英語の端末', () => {
     expect(await page.locator('.pills').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     await english(page, 'list', '.layer[data-at=top]');
     for (const [from, to] of [['By Month', 'Name'], ['By Name', 'Company'], ['By Company', 'Company & Department'], ['By Company & Department', 'No Grouping'], ['No Grouping', 'Month Received']] as const) {
+      await rewind(page);
       await press(page, from);
       await english(page, `menu-${to}`, '.menu');
       await choose(page, to);
       if (await page.getByRole('button', { name: 'Expand All' }).count()) await press(page, 'Expand All');
       await english(page, `list-${to}`, '.layer[data-at=top]');
     }
+    await rewind(page);
     await press(page, 'Newest');
     await english(page, 'menu-order', '.menu');
     await choose(page, 'Position');
@@ -80,6 +85,7 @@ test.describe('英語の端末', () => {
     await search.fill('nobody');
     await english(page, 'no-results', '.layer[data-at=top]');
     await press(page, 'Clear search');
+    await rewind(page);
     await press(page, 'Tags');
     await english(page, 'filter-tags', '.sheet');
     await close(page);

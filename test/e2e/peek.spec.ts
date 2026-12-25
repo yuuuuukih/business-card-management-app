@@ -43,7 +43,7 @@ test.describe('長押し', () => {
     await settled(page);
     const name = await rows(page).nth(1).locator('b').innerText();
     await expect(page.locator('.peek-win h1')).toHaveText(name.replace(/\d+枚$/, '').trim());
-    expect(await page.locator('.peek-menu [role=menuitem]').allInnerTexts()).toEqual(['名刺の情報を直す', '過去の所属にする', 'ほかの人とまとめる', 'この人をゴミ箱へ移す']);
+    expect(await page.locator('.peek-menu [role=menuitem]').allInnerTexts()).toEqual(['連絡先に追加', '名刺の情報を直す', '過去の所属にする', 'ほかの人とまとめる', 'この人をゴミ箱へ移す']);
     await audit(page, '.peek-menu');
     await page.mouse.click(12, 300);
     await closed(page);
@@ -230,7 +230,7 @@ test('名刺が2枚ある人の選択肢が、いちばん小さい画面にも�
   await expect(rows(page).first()).toBeVisible();
   await settled(page);
   await hold(page, 0);
-  await expect(page.locator('.peek-menu [role=menuitem]')).toHaveCount(6);
+  await expect(page.locator('.peek-menu [role=menuitem]')).toHaveCount(7);
   const menu = (await page.locator('.peek-menu').boundingBox())!, win = await page.locator('.peek').evaluate((e) => ({ top: e.querySelector('.peek-body')!.getBoundingClientRect().top, bottom: e.querySelector('.peek-clip')!.getBoundingClientRect().bottom }));
   expect(menu.y + menu.height).toBeLessThanOrEqual(568);
   expect(win.top).toBeGreaterThanOrEqual(0);

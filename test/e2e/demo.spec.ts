@@ -336,6 +336,92 @@ test.describe('画面の上を押すと、一番上まで戻る', () => {
   });
 });
 
+test.describe('連絡先に追加', () => {
+  type Given = { name: string; type: string; text: string; pressed: boolean };
+  /** iPhoneの共有メニューの代わり。how で、渡した、やめた、開けなかった、を切り替える */
+  const stub = (page: Page) => page.evaluate(() => {
+    const w = window as unknown as { __given: Given[]; __how: string };
+    w.__given = []; w.__how = 'ok';
+    Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: (d: ShareData) => d.files?.length === 1 });
+    Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: async (d: ShareData) => {
+      const f = d.files![0]!, pressed = (navigator as unknown as { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true;
+      if (w.__how !== 'ok') throw new DOMException('', w.__how);
+      w.__given.push({ name: f.name, type: f.type, text: await f.text(), pressed });
+    } });
+  });
+  const given = (page: Page) => page.evaluate(() => (window as unknown as { __given: Given[] }).__given);
+  const how = (page: Page, value: string) => page.evaluate((v) => { (window as unknown as { __how: string }).__how = v; }, value);
+  const sheet = (page: Page) => page.getByRole('dialog', { name: '連絡先に追加' }), go = (page: Page) => page.getByRole('button', { name: '共有メニューを開く' });
+  const start = async (page: Page) => { await page.getByRole('button', { name: 'その他の操作' }).tap(); await page.getByRole('menuitem', { name: '連絡先に追加' }).tap(); await settled(page); };
+
+  test('渡す内容を見せてから、選んだ名刺の1人分だけを共有メニューに渡す。メモは渡さない', async ({ page }) => {
+    await stub(page);
+    await openPerson(page, '髙橋 健太郎');
+    await page.getByRole('textbox', { name: 'メモ' }).fill('内緒のメモ');
+    await page.getByRole('textbox', { name: 'メモ' }).blur();
+    await start(page);
+    for (const t of ['髙橋 健太郎（たかはし けんたろう）', '青葉精機株式会社', '03-0000-0142']) await expect(sheet(page).getByText(t)).toBeVisible();
+    await audit(page, '.sheet');
+    await page.setViewportSize({ width: 402, height: 812 }); // iPhone 17 Proで、ホーム画面から開いたとき。注意書きまで、送らずに見える
+    expect(await page.locator('.sheet .sc').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    expect(await given(page)).toEqual([]); // 見せただけでは渡さない
+    await go(page).tap();
+    await expect(sheet(page)).toHaveCount(0);
+    const [one, ...more] = await given(page);
+    expect(more).toEqual([]);
+    expect([one!.name, one!.type, one!.pressed]).toEqual(['髙橋 健太郎.vcf', 'text/vcard', true]);
+    expect(one!.text).toMatch(/^BEGIN:VCARD\r\nVERSION:3\.0\r\nN:髙橋;健太郎;;;\r\n/);
+    expect(one!.text).toContain('ORG:青葉精機株式会社;営業本部');
+    expect(one!.text).not.toMatch(/内緒|NOTE|PHOTO/);
+    // 別の名刺を選べば、その所属になる
+    await page.locator('.layer[data-at=top] .pick button').nth(1).tap();
+    await start(page);
+    await go(page).tap();
+    await expect.poll(async () => (await given(page)).length).toBe(2);
+    expect((await given(page))[1]!.text).toContain('ORG:関東ものづくり協議会');
+  });
+
+  test('やめたら、内容を見せたまま何も言わない。開けなければ知らせる。一覧の長押しからも使える', async ({ page }) => {
+    await stub(page);
+    const row = (await rows(page).filter({ hasText: '佐伯 美月' }).boundingBox())!;
+    await page.mouse.move(row.x + 150, row.y + 30);
+    await page.mouse.down();
+    await expect(page.locator('.peek-menu')).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.mouse.up();
+    await page.locator('.peek-menu').getByRole('menuitem', { name: '連絡先に追加' }).tap();
+    await expect(sheet(page).getByText('佐伯 美月（さえき みづき）')).toBeVisible();
+    await settled(page);
+    await how(page, 'AbortError');
+    await go(page).tap();
+    await settled(page);
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.toast')).toHaveCount(0);
+    await how(page, 'NotAllowedError');
+    await go(page).tap();
+    await expect(page.getByText('共有メニューを開けませんでした')).toBeVisible();
+    await how(page, 'ok');
+    await go(page).tap();
+    await expect(sheet(page)).toHaveCount(0);
+    expect((await given(page)).map((g) => g.name)).toEqual(['佐伯 美月.vcf']);
+  });
+
+  test('共有メニューのない環境では、ファイルとして保存する。ホーム画面から開いたときは、白い画面にしないで知らせる', async ({ page }) => {
+    await page.evaluate(() => Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: undefined }));
+    await openPerson(page, 'Emily Carter');
+    await start(page);
+    await expect(sheet(page).getByText('Emily Carter（エミリー カーター）')).toBeVisible();
+    const [file] = await Promise.all([page.waitForEvent('download'), go(page).tap()]);
+    expect(file.suggestedFilename()).toBe('Emily Carter.vcf');
+    expect(readFileSync(await file.path(), 'utf8')).toMatch(/\r\nN:Carter;Emily;;;\r\n/);
+    await expect(sheet(page)).toHaveCount(0);
+    await page.evaluate(() => Object.defineProperty(navigator, 'standalone', { configurable: true, value: true }));
+    await start(page);
+    await go(page).tap();
+    await expect(page.getByText('共有メニューを開けませんでした')).toBeVisible();
+  });
+});
+
 test('撮って切り抜くところまでは本物。読み取りの手前で、デモでは使えないと知らせる', async ({ page, site }) => {
   const count = await page.locator('.cnt span').innerText(), before = site.seen.length;
   await page.getByRole('button', { name: '名刺を撮影' }).tap();

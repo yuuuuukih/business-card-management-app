@@ -1,0 +1,27 @@
+import type { Contact } from '../../shared/vcard';
+import { vcardOf } from '../../shared/vcard';
+
+/**
+ * iPhoneの共有メニューを開き、連絡先のデータを渡す。押した操作の中で、待たずに呼ぶこと（間が空くと、iPhoneはメニューを開かない）。
+ * ホーム画面から開いたアプリは、ファイルへのリンクを開くと白い画面になるという報告があるので、リンクでは渡さない。
+ * 共有メニューのない環境（パソコンなど）では、ファイルとして保存する
+ */
+export async function handOver(contact: Contact): Promise<'done' | 'cancelled' | 'failed'> {
+  const name = contact.name.replace(/[\\/:*?"<>|.\s]+/g, ' ').trim() || '連絡先';
+  const file = new File([vcardOf(contact)], `${name}.vcf`, { type: 'text/vcard' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return 'done';
+    } catch (e) {
+      return e instanceof DOMException && e.name === 'AbortError' ? 'cancelled' : 'failed';
+    }
+  }
+  if ((navigator as { standalone?: boolean }).standalone) return 'failed';
+  const link = document.createElement('a'), url = URL.createObjectURL(file);
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return 'done';
+}

@@ -70,6 +70,19 @@ const M = [
   ['tags', 'src/worker/api.ts', 'WHERE (SELECT count(*) FROM tags) < ?5 ON CONFLICT', 'WHERE ?5 = ?5 ON CONFLICT'],
   ['tags', 'src/worker/api.ts', ' AND NOT EXISTS (SELECT 1 FROM tags WHERE key = ?3 AND id <> ?1)', ''],
   ['regress', 'test/devserver.ts', 'if (req.headers.host !== `localhost:${port}`', 'if (false && req.headers.host !== `localhost:${port}`'],
+  ['mcp', "src/mcp/serve.ts", "await requireOwner(request, env);", ""],
+  ['mcp', "src/mcp/serve.ts", "if (!friendly(request, url)) throw new HttpError(403, 'cross_site');", ""],
+  ['mcp', "src/mcp/serve.ts", "email: typeof email === 'string'", "email"],
+  ['mcp', "src/mcp/serve.ts", "note: (event) => log({ event: 'tool', ...event })", "note: (event) => log({ event: 'tool', ...event, body: '髙橋' })"],
+  ['mcp', "src/mcp/people.ts", " && c.status === 'filed'", ""],
+  ['mcp', "src/mcp/people.ts", "s.department.join(''), s.title]", "s.department.join(''), s.title, s.address]"],
+  ['mcp', "src/mcp/people.ts", "役職: either(card, 'title'),", "役職: either(card, 'title'), 住所: either(card, 'address'),"],
+  ['mcp', "src/mcp/people.ts", "p.memo.length > MEMO_HEAD ?", "false ?"],
+  ['mcp', "src/mcp/protocol.ts", "if (size > MAX_BYTES)", "if (false)"],
+  ['mcp', "src/mcp/protocol.ts", "if (header !== stated)", "if (false)"],
+  ['mcp', "src/mcp/protocol.ts", "if (method === 'tools/call' && unwrap(", "if (false && unwrap("],
+  ['mcp', "src/mcp/protocol.ts", "readOnlyHint: true", "readOnlyHint: false"],
+  ['mcp', "src/mcp/tools.ts", "z.strictObject({\n      words", "z.object({\n      words"],
 ];
 
 const pick = process.argv.slice(2).map(Number);
@@ -80,13 +93,13 @@ async function worker() {
     const [i, [suite, file, from, to]] = job, dir = `${root}/build/mutants/${i}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    for (const part of ['src/shared', 'src/worker', 'src/web/lib', 'test', 'migrations', 'dist']) cpSync(part, `${dir}/${part}`, { recursive: true });
-    for (const part of ['wrangler.jsonc', 'package.json']) cpSync(part, `${dir}/${part}`);
+    for (const part of ['src/shared', 'src/worker', 'src/web/lib', 'src/mcp', 'src/demo', 'test', 'migrations', 'dist']) cpSync(part, `${dir}/${part}`, { recursive: true });
+    for (const part of ['wrangler.jsonc', 'wrangler.mcp.jsonc', 'package.json']) cpSync(part, `${dir}/${part}`);
     symlinkSync(`${root}/node_modules`, `${dir}/node_modules`);
     const text = readFileSync(`${dir}/${file}`, 'utf8');
     if (text.split(from).length !== 2) { missed.push(`${file}: 置き換える場所が見つからない: ${from.slice(0, 60)}`); continue; }
     writeFileSync(`${dir}/${file}`, text.replace(from, () => to));
-    await sh(`${root}/node_modules/.bin/wrangler`, ['deploy', '--dry-run', '--outdir', 'build/worker'], dir);
+    await sh(`${root}/node_modules/.bin/wrangler`, suite === 'mcp' ? ['deploy', '--config', 'wrangler.mcp.jsonc', '--dry-run', '--outdir', 'build/mcp'] : ['deploy', '--dry-run', '--outdir', 'build/worker'], dir);
     await build({ entryPoints: [`${dir}/test/${suite}.test.ts`], outfile: `${dir}/build/${suite}.mjs`, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent' });
     const code = await sh(process.execPath, ['--no-warnings', '--test', `build/${suite}.mjs`], dir);
     if (code === 0) missed.push(`${file}: ${from.slice(0, 90).replace(/\n/g, ' ')}`);

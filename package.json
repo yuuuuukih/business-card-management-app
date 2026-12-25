@@ -15,7 +15,8 @@
     "test:e2e": "node --no-warnings scripts/e2e.mjs",
     "test:mutation": "node scripts/mutate.mjs",
     "release": "node scripts/release.mjs",
-    "release:demo": "node --no-warnings scripts/release-demo.mjs"
+    "release:demo": "node --no-warnings scripts/release-demo.mjs",
+    "release:mcp": "node --no-warnings scripts/release-mcp.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.19.0",

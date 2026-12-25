@@ -215,6 +215,7 @@ https://github.com/yuuuuukih/business-card-management-app を、私専用の名�
 | 色 | `src/web/lib/theme.ts`、`src/web/styles/ui.css` | − |
 | ゴミ箱に残す日数 | `src/shared/constants.ts` の `TRASH_DAYS` | − |
 | 公開デモ | `src/demo/`、`wrangler.demo.jsonc` | 自分用のアプリには要らない。出すなら、アドレスを `vite.config.ts`、`scripts/release-demo.mjs`、READMEの3か所で直す |
+| Claudeからの入口（お試し中） | `src/mcp/`、`wrangler.mcp.jsonc` | 要らなければ、公開しなければよい。手順は `docs/setup.md` の最後 |
 
 変えたら、`package.json` の番号、`docs/changelog.md`、READMEの最新バージョンをそろえて上げ、`npm run release` で公開します。そろっていなければ、テストが教えます。
 
@@ -264,6 +265,7 @@ npm run dev
 | `node scripts/readme-shots.mjs` | このページの画像を撮り直す |
 | `node scripts/demo-cards.mjs` | デモの架空の名刺を描き直す（内容は`src/demo/sample.ts`） |
 | `npm run release:demo` | デモを確かめて公開する。本番には影響しない |
+| `npm run release:mcp` | Claudeからつなぐ入口（お試し中。架空の名刺だけ）を確かめて公開する。本番には影響しない |
 | `npm run release` | すべて確かめてから公開する |
 
 ```

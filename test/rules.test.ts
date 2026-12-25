@@ -18,7 +18,7 @@ test('公開の設定', () => {
 });
 
 test('GitHubに置くファイルに、秘密情報らしいものがない', () => {
-  const all = ['src', 'test', 'scripts', 'docs', 'migrations', '.github'].flatMap(files).concat('wrangler.jsonc', 'wrangler.demo.jsonc', 'package.json', 'README.md', '.gitignore').filter((f) => !/\.(jpg|png)$/.test(f));
+  const all = ['src', 'test', 'scripts', 'docs', 'migrations', '.github'].flatMap(files).concat('wrangler.jsonc', 'wrangler.demo.jsonc', 'wrangler.mcp.jsonc', 'package.json', 'README.md', '.gitignore').filter((f) => !/\.(jpg|png)$/.test(f));
   for (const f of all) assert.ok(!/sk-ant-[A-Za-z0-9]|gh[pousr]_[A-Za-z0-9]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|\/Users\/[a-z]/.test(readFileSync(f, 'utf8')), f);
 });
 

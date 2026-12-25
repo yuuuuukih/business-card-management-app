@@ -8,8 +8,11 @@ interface Settings {
   owner: string;
 }
 
+/** 本人かどうかを確かめるのに使う設定 */
+export type AccessEnv = Pick<Env, 'ACCESS_TEAM_DOMAIN' | 'ACCESS_AUD' | 'OWNER_EMAIL'>;
+
 /** 設定が1つでも欠けたり形が違ったりすれば、誰も通さない */
-export function readSettings(env: Env): Settings {
+export function readSettings(env: AccessEnv): Settings {
   const issuer = env.ACCESS_TEAM_DOMAIN ?? '', audience = env.ACCESS_AUD ?? '', owner = (env.OWNER_EMAIL ?? '').trim().toLowerCase();
   if (!/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.cloudflareaccess\.com$/.test(issuer)) throw new HttpError(403, 'not_configured');
   if (!/^[0-9a-f]{64}$/.test(audience)) throw new HttpError(403, 'not_configured');
@@ -25,7 +28,7 @@ function keysFor(issuer: string): JWTVerifyGetKey {
 }
 
 /** Cloudflare Access が付けた署名付きトークンを検証し、本人であることを確かめる */
-export async function requireOwner(request: Request, env: Env): Promise<void> {
+export async function requireOwner(request: Request, env: AccessEnv): Promise<void> {
   const { issuer, audience, owner } = readSettings(env);
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
   if (!token || token.length > 8192) throw new HttpError(403, 'forbidden');

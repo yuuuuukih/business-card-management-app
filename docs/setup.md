@@ -183,3 +183,53 @@ npm run release:demo
 ```bash
 DEMO_AT=https://meishi-demo.business-card-management-app.workers.dev/ npx playwright test demo
 ```
+
+## Claudeとつなぐ（お試し中）
+
+架空の名刺だけを返す入口を、名刺アプリとは別に置く。画面での操作は、iPhoneのSafariでもできる。
+
+**1. 入口を公開する**
+
+```bash
+npm run release:mcp
+```
+
+この時点では、誰も通さない。
+
+**2. ログインを付ける**
+Workers & Pages → `meishi-mcp` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic** にして「Apply Access」を押す。
+
+続けて Zero Trust → Access controls → Applications で、いまできたアプリの編集を開く。
+
+| 項目 | 設定 |
+|---|---|
+| ポリシー | **1つだけ**にする。Allow、対象は Emails、値は自分のメールアドレス |
+| Login methods | Passkeys と One-time PIN |
+| Session Duration | 1 week |
+| Managed OAuth（Advanced settings） | **オン** |
+| Allowed redirect URIs | `https://claude.ai/api/mcp/auth_callback` だけ |
+| Allow localhost clients、Allow loopback clients | オフ |
+| Grant session duration | 1 week |
+| Access token lifetime | 15 minutes（最初のまま） |
+
+**3. 本人確認の値を入れる**
+6と同じ3つを、`meishi-mcp` にも入れる。ACCESS_AUD は、2でできたアプリのもの（名刺アプリとは違う値）。
+
+```bash
+npx wrangler secret put ACCESS_TEAM_DOMAIN --config wrangler.mcp.jsonc
+```
+
+```bash
+npx wrangler secret put ACCESS_AUD --config wrangler.mcp.jsonc
+```
+
+```bash
+npx wrangler secret put OWNER_EMAIL --config wrangler.mcp.jsonc
+```
+
+ブラウザーで入口のアドレスを開き、ログインして「ログインできています」と出れば正しい。
+
+**4. Claudeに登録する**
+[claude.ai のコネクターの画面](https://claude.ai/customize/connectors)で「+ Add」→「Add custom connector」を選び、入口のアドレスの最後に `/mcp` を付けて入れる。ログインの方法は、見つかったもの（OAuth）のままでよい。
+
+やめるときは、同じ画面でコネクターを外す。Cloudflare側では、アプリの **Revoke existing tokens** で、渡したトークンを取り消せる。

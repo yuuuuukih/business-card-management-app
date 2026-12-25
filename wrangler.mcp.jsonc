@@ -1,0 +1,13 @@
+// Claudeからつなぐ入口の設定。名刺アプリ（wrangler.jsonc）とは別のもの。
+// いまはお試しで、架空の名刺だけを返す。データベース、画像の置き場、キュー、APIキーにはつながない
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "meishi-mcp",
+  "main": "src/mcp/trial.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // ACCESS_TEAM_DOMAIN、ACCESS_AUD、OWNER_EMAIL は `wrangler secret put` で入れる。入れるまでは、誰も通さない
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

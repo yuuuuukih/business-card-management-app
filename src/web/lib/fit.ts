@@ -1,5 +1,6 @@
 // 画面のずれを戻す。ホーム画面から開いたWebアプリは、向きを固定できない（iOS 27の時点）。
 // さらにiPhoneは、回した後やキーボードを閉じた後に、画面の位置や高さを古いまま残すことがある。
+import { t } from './lang';
 
 /** app.css の、横向きのときの条件と同じ */
 const SIDEWAYS = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
@@ -20,7 +21,8 @@ const trail: string[] = [];
 export const shapes = (): readonly string[] => trail;
 
 function note(sideways: boolean): void {
-  const v = visualViewport, line = `${sideways ? '横' : '縦'} ${innerWidth}×${innerHeight}（${screen.width}×${screen.height}） 上${inset('--et')} 下${inset('--eb')} 左${inset('--el')} ずれ${Math.round(scrollY - REST)}・${Math.round(v?.offsetTop ?? 0)}・${Math.round((v?.height ?? innerHeight) - innerHeight)} 補正${lift}${typing() ? ' 入力中' : ''}`;
+  const v = visualViewport, size = `${innerWidth}×${innerHeight}`, whole = `${screen.width}×${screen.height}`, off = [scrollY - REST, v?.offsetTop ?? 0, (v?.height ?? innerHeight) - innerHeight].map(Math.round), [top, bottom, left] = ['--et', '--eb', '--el'].map(inset);
+  const line = t(`${sideways ? '横' : '縦'} ${size}（${whole}） 上${top} 下${bottom} 左${left} ずれ${off.join('・')} 補正${lift}${typing() ? ' 入力中' : ''}`, `${sideways ? 'Landscape' : 'Portrait'} ${size} (${whole}) top ${top} bottom ${bottom} left ${left} offset ${off.join('/')} lift ${lift}${typing() ? ' typing' : ''}`);
   if (trail.at(-1) === line) return;
   trail.push(line);
   if (trail.length > 9) trail.splice(1, 1); // 最初の1行は、開いたときの寸法として残す

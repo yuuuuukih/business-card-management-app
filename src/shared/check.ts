@@ -3,8 +3,6 @@ import type { FieldKey } from './constants';
 import type { CardData, Person } from './model';
 import { telDigits } from './text';
 
-export const FIELD_NAMES: Record<FieldKey, string> = { name: '氏名', kana: 'ふりがな', romaji: 'ローマ字', company: '会社', companyKana: '会社のよみ', department: '部署', title: '役職', address: '住所', phones: '電話', emails: 'メール', urls: 'URL' };
-
 /** よみは名刺に書かれていないことが多く、推測になるのが普通。承認を待つ理由にはしない */
 const READINGS: readonly FieldKey[] = ['kana', 'companyKana'];
 

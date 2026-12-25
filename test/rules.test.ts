@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
+import { parseAst } from 'vite';
 import { unstable_readConfig } from 'wrangler';
 
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = `${dir}/${f}`; return statSync(p).isDirectory() ? files(p) : [p]; });
@@ -30,6 +31,36 @@ test('見本の電話番号は、どこにもかからない番号だけ', () =>
 
 test('画面のコードは、文字をHTMLとして解釈する方法を使わない', () => {
   for (const { f, text } of [...code('src/web'), ...code('src/demo')]) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|document\.write|\beval\(|new Function|DOMParser|srcdoc/.test(text), f);
+});
+
+test('画面の日本語には、必ず英語が並んでいる。切り替えても変わらない場所では呼ばない', () => {
+  // 照合やデータに使う、見せない日本語
+  const HIDDEN: Record<string, string[]> = { 'lib/lang.ts': ['日本語'], 'lib/cropper.ts': ['許可していないスクリプトです'], 'lib/listing.ts': ['あ', 'ん', 'あかさたなはまやらわ'], 'pages/edit.tsx': ['代表'], 'ui/contact.tsx': ['〒'] };
+  const JA = /[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}\u3001-\u303F\u30FB\uFF01-\uFF5E]/u, PICK = ['t', 'ofDevice'], LATE = [...PICK, 'named', 'word', 'choices', 'fieldNames', 'dayText'];
+  const out: string[] = [];
+  let pairs = 0;
+  for (const f of files('src/web').filter((v) => /\.tsx?$/.test(v) && !v.endsWith('.d.ts'))) {
+    const hidden = HIDDEN[f.slice('src/web/'.length)] ?? [], text = readFileSync(f, 'utf8'), say = (n: any, why: string) => out.push(`${f}:${text.slice(0, n.start).split('\n').length} ${why}: ${text.slice(n.start, n.end).slice(0, 60)}`);
+    const plain = (n: any): n is { value: string } => n?.type === 'Literal' && typeof n.value === 'string';
+    const walk = (n: any, inside: boolean): void => {
+      if (Array.isArray(n)) return n.forEach((x) => walk(x, inside));
+      if (typeof n?.type !== 'string') return;
+      const deep = inside || /Function/.test(n.type);
+      if (n.type === 'CallExpression' && LATE.includes(n.callee.name)) {
+        if (!deep) say(n, '読み込んだときに1度だけ決まる');
+        if (PICK.includes(n.callee.name)) { pairs++; if (n.arguments.length !== 2 && n.arguments[0]?.type !== 'SpreadElement') say(n, '2つ並んでいない'); return n.arguments[0]?.type === 'SpreadElement' ? walk(n.arguments[0], deep) : walk(n.arguments[1], deep); }
+      }
+      // [日本語, 英語] の組
+      if (n.type === 'ArrayExpression') return n.elements.forEach((e: any, i: number) => { const next = n.elements[i + 1]; if (plain(e) && JA.test(e.value) && plain(next) && next.value && !JA.test(next.value)) pairs++; else walk(e, deep); });
+      if (n.type === 'Property' && !n.computed) return walk(n.value, deep);
+      const words = plain(n) || n.type === 'JSXText' ? [(n as any).value] : n.type === 'TemplateLiteral' ? n.quasis.map((q: any) => q.value.cooked) : [];
+      if (words.some((v: string) => JA.test(v) && !hidden.includes(v.trim()))) say(n, '英語がない');
+      for (const k in n) if (k !== 'type' && k !== 'start' && k !== 'end') walk(n[k], deep);
+    };
+    walk(parseAst(text, { lang: f.endsWith('x') ? 'tsx' : 'ts' }, f).body, false);
+  }
+  assert.deepEqual(out, []);
+  assert.ok(pairs > 300, `調べた組: ${pairs}`);
 });
 
 test('端末に書く場所と、リンクを作る場所は、1か所に限る', () => {

@@ -62,7 +62,7 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .act{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 16px}.act button,.act a{height:60px;border-radius:20px;background:var(--pn);display:grid;justify-items:center;align-content:center;font-size:13px;color:var(--tint);font-weight:500}
 .hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:24px 22px 10px;min-height:44px}.hd h2{font-size:20px;line-height:1.3}.hd .txt{min-height:44px;margin:-10px 0;color:var(--tint);font-weight:500;font-size:15px}
 .past{background:color-mix(in srgb,var(--dim) 14%,transparent);padding:11px 16px;font-size:14px}
-.kv{width:100%;display:grid;grid-template-columns:78px 1fr auto;gap:8px;align-items:center;padding:12px 16px;min-height:50px}.kv+.kv{box-shadow:inset 0 .5px var(--hair)}.kv span{font-size:14px;color:var(--dim)}.kv b{font-weight:400;overflow-wrap:anywhere}.kv svg{width:19px;height:19px;color:var(--tint)}
+.kv{width:100%;display:grid;grid-template-columns:var(--kv,78px) 1fr auto;gap:8px;align-items:center;padding:12px 16px;min-height:50px}.kv+.kv{box-shadow:inset 0 .5px var(--hair)}.kv span{font-size:14px;color:var(--dim)}.kv b{font-weight:400;overflow-wrap:anywhere}.kv svg{width:19px;height:19px;color:var(--tint)}
 .memo{display:block;width:calc(100% - 32px);margin:0 16px;min-height:230px;border:0;border-radius:26px;background:var(--pn);padding:17px 18px;line-height:1.8;resize:vertical}
 .tg{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 22px}.tg span{color:var(--tint);font-size:15px}.tg span::before{content:"#";opacity:.6;margin-right:1px}
 .line{padding:18px 18px 4px}.line li{position:relative;padding:0 0 18px 26px}.line li::before{content:"";position:absolute;left:3px;top:6px;width:12px;height:12px;border-radius:50%;border:2px solid var(--dim);background:var(--pn);z-index:1}.line li:not(:last-child)::after{content:"";position:absolute;left:8px;top:12px;bottom:-8px;width:2px;background:var(--hair)}.line .now::before{background:var(--seal);border-color:var(--seal)}.line b{display:block;font-weight:600}.line span{font-size:14px;color:var(--dim)}
@@ -98,7 +98,7 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--hair);border-top-color:var(--tint);animation:sp .9s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
 .row .spin{width:22px;height:22px}.tx .bad{color:var(--seal)}.mini{display:flex;gap:18px}.mini button{min-height:44px;color:var(--tint);font-weight:500;font-size:15px}
 .sec-t{padding:0 22px 10px;font-size:14px;color:var(--dim)}.acts{display:flex;gap:10px;padding:14px 16px 0}.acts .btn{margin:0}
-.f select{width:100%;height:32px;border:0;background:none;color:inherit;border-radius:4px}.f textarea{width:100%;min-height:120px;border:0;background:none;resize:vertical;line-height:1.7}.f2{display:grid;grid-template-columns:96px 1fr 44px;align-items:center}.f2 .f{padding-right:0}.f2>button{height:44px;display:grid;place-items:center;color:var(--dim)}.f2+.f2,.f+.f2,.f2+.f{box-shadow:inset 0 .5px var(--hair)}.f2 .f{box-shadow:none}.f2>:only-of-type{grid-column:auto}.f1{grid-template-columns:1fr 44px}
+.f select{width:100%;height:32px;border:0;background:none;color:inherit;border-radius:4px}.f textarea{width:100%;min-height:120px;border:0;background:none;resize:vertical;line-height:1.7}.f2{display:grid;grid-template-columns:var(--f2,96px) 1fr 44px;align-items:center}.f2 .f{padding-right:0}.f2>button{height:44px;display:grid;place-items:center;color:var(--dim)}.f2+.f2,.f+.f2,.f2+.f{box-shadow:inset 0 .5px var(--hair)}.f2 .f{box-shadow:none}.f2>:only-of-type{grid-column:auto}.f1{grid-template-columns:1fr 44px}
 .addf{width:100%;min-height:50px;padding:0 16px;color:var(--tint);font-weight:500;box-shadow:inset 0 .5px var(--hair)}.low{background:color-mix(in srgb,var(--seal) 13%,transparent)}
 .raw{padding:14px 16px;white-space:pre-wrap;font-size:14px;line-height:1.7;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}.kv b,.memo,.raw{user-select:text;-webkit-user-select:text}
 .kv a{display:contents}.del{color:var(--seal)}.sheet .body{padding:0 22px 6px;line-height:1.6}
@@ -131,9 +131,15 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 .tag-new{display:flex;gap:8px;padding:2px 16px 10px}.tag-new input{flex:1;height:48px;border:0;border-radius:15px;background:var(--pn);padding:0 15px}.tag-new button{flex:none;height:48px;padding:0 20px;border-radius:15px;background:var(--tint);color:var(--ont);font-weight:600}.tag-new button:disabled{opacity:.4}
 .tag-row{display:grid;grid-template-columns:1fr 52px;align-items:center}.tag-row+.tag-row{box-shadow:inset 0 .5px var(--hair)}.tag-row input{height:50px;border:0;background:none;padding:0 16px}.tag-row button{height:50px;display:grid;place-items:center;color:var(--seal)}.tag-row svg{width:20px}
 /* 連絡先に渡す内容（ui/contact.tsx） */
-.sheet:has(.give){max-height:90%}.give .kv{grid-template-columns:62px 1fr;min-height:0;padding:9px 16px}.give .kv b{overflow-wrap:anywhere}.give-how{padding:12px 22px 16px!important;font-size:15px}.give-how b{font-weight:600;white-space:nowrap}
+.sheet:has(.give){max-height:90%}.give .kv{grid-template-columns:var(--give,62px) 1fr;min-height:0;padding:9px 16px}.give .kv b{overflow-wrap:anywhere}.give-how{padding:12px 22px 16px!important;font-size:15px}.give-how b{font-weight:600;white-space:nowrap}
 /* 長押しのメニューと選択は、アプリ全体では止めている。QRコードだけ、iPhoneの標準の動きに戻す */
 .qr{height:240px;display:grid;place-items:center}.qr img{width:240px;height:240px;border-radius:18px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
 /* 公開デモの案内（ui/demo.tsx） */
 .h:has(>.demo){display:flex;align-items:center;gap:12px}.demo{height:32px;padding:0 13px;border-radius:16px;background:color-mix(in srgb,var(--seal) 14%,transparent);color:var(--seal);font-size:14px;font-weight:600}
 .tour{display:grid;gap:14px;padding:6px 22px 4px;font-size:15px;line-height:1.65;color:var(--dim)}.tour b{color:var(--ink);font-weight:600;display:block}.demo-text{padding-top:16px!important}.sheet .res{max-width:340px;margin:auto}
+/* 英語の表示（lib/lang.ts が、html の lang を切り替える）。長い言葉に合わせて幅を変える */
+html:lang(en){--kv:88px;--give:86px;--f2:104px}
+html:lang(en) .turn [lang=ja],html:lang(ja) .turn [lang=en]{display:none}
+html:lang(en) .why span::before{content:"Same "}html:lang(en) .why .no::before{content:"Different "}
+html:lang(en) .pills button{padding:0 10px}
+html:lang(en) .stamp div{writing-mode:horizontal-tb;font-size:19px;letter-spacing:.04em}

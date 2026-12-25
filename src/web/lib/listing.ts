@@ -1,7 +1,9 @@
 // 一覧の検索、並べ替え、グループ分け
 import type { Card, Person } from '../../shared/model';
-import { compareReading, fold, shortCompany } from '../../shared/text';
+import { compareReading, fold, kanaToRomaji, shortCompany } from '../../shared/text';
 import { cardsOf, state, type Group, type Order } from '../store';
+import { t } from './lang';
+import { word } from './words';
 
 export interface Row {
   person: Person;
@@ -22,10 +24,12 @@ export const departmentOf = (c: Card): string[] => (c.data.ja.department.length 
 export const roleOf = (c: Card): string => [...departmentOf(c), titleOf(c)].filter(Boolean).join(' ');
 export const nameOf = (c: Card): string => c.data.ja.name || c.data.en.name;
 
+const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }), MONTH = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', timeZone: 'UTC' });
 export const dayText = (d: string | null): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d ?? '');
-  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : 'もらった日は不明';
+  return m ? t(`${m[1]}年${Number(m[2])}月${Number(m[3])}日`, DAY.format(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))) : t('もらった日は不明', 'Date unknown');
 };
+const monthText = (m: string): string => (m ? t(`${m.slice(0, 4)}年${Number(m.slice(5))}月`, MONTH.format(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1))) : t('もらった日は不明', 'Date Unknown'));
 export const today = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -37,9 +41,9 @@ export function currentCards(personId: string): Card[] {
   return now.length ? now : cards.slice(0, 1);
 }
 
-/** 名刺の中の、検索の対象。label が空なら、一覧の行に見えている項目 */
+/** 名刺の中の、検索の対象。label がなければ、一覧の行に見えている項目 */
 interface Field {
-  label: string;
+  label: readonly [ja: string, en: string] | null;
   /** 見せる文字と、照合用の形 */
   parts: [string, string][];
 }
@@ -50,12 +54,12 @@ function fieldsOf(card: Card): Field[] {
   if (saved) return saved;
   const { ja, en, phones, emails, urls, companyKana, rawText } = card.data, sides = [ja, en], part = (v: string): [string, string] => [v, fold(v)];
   const list: Field[] = [
-    { label: '', parts: [...sides.flatMap((s) => [s.name, s.company, s.department.join(''), s.title]), companyKana].map(part) },
-    { label: '電話', parts: phones.map((p) => [p.value, p.value.normalize('NFKC').replace(/\D/g, '')]) },
-    { label: 'メール', parts: emails.map(part) },
-    { label: '住所', parts: sides.map((s) => part(s.address)) },
-    { label: 'URL', parts: urls.map(part) },
-    { label: '名刺の全文', parts: rawText.split('\n').map(part) },
+    { label: null, parts: [...sides.flatMap((s) => [s.name, s.company, s.department.join(''), s.title]), companyKana].map(part) },
+    { label: ['電話', 'Phone'], parts: phones.map((p) => [p.value, p.value.normalize('NFKC').replace(/\D/g, '')]) },
+    { label: ['メール', 'Email'], parts: emails.map(part) },
+    { label: ['住所', 'Address'], parts: sides.map((s) => part(s.address)) },
+    { label: ['URL', 'URL'], parts: urls.map(part) },
+    { label: ['名刺の全文', 'Full text'], parts: rawText.split('\n').map(part) },
   ];
   fields.set(card, list);
   return list;
@@ -63,21 +67,24 @@ function fieldsOf(card: Card): Field[] {
 const names = new WeakMap<Person, string[]>();
 const namesOf = (p: Person): string[] => { let v = names.get(p); if (!v) names.set(p, (v = [p.name, p.kana, p.romaji].map(fold))); return v; };
 
+const found = ([ja, en]: readonly [string, string], what: string): string => t(`${ja}に一致: ${what}`, `${en}: ${what}`);
 /** 言葉が見つかった場所。行に見えていれば空文字、見つからなければ null */
-function placeOf(person: Person, cards: Card[], word: string): string | null {
-  const has = (v: string) => v.includes(word);
+function placeOf(person: Person, cards: Card[], want: string): string | null {
+  const has = (v: string) => v.includes(want);
   if (namesOf(person).some(has)) return '';
   const now = cards.filter((c) => c.isCurrent).map(fieldsOf);
   for (let i = 0; i < 6; i++) for (const list of now) {
     const { label, parts } = list[i]!, part = parts.find(([, key]) => has(key));
-    if (part) return label && `${label}に一致: ${part[0].trim().slice(0, 60)}`;
+    if (part) return label ? found(label, part[0].trim().slice(0, 60)) : '';
   }
   const old = cards.find((c) => !c.isCurrent && fieldsOf(c).some((f) => f.parts.some(([, key]) => has(key))));
-  if (old) return `過去の名刺に一致: ${shortCompany(companyOf(old))} ${titleOf(old)}`;
-  const line = person.memo.split('\n').find((l) => fold(l).includes(word));
-  if (line) return `メモに一致: ${line.trim().slice(0, 60)}`;
-  const named = (t: string) => has(fold(t)), tag = person.tags.flatMap((id) => state.tags.get(id)?.name ?? []).find(named), kind = [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].find(named);
-  return tag !== undefined ? `タグに一致: ${tag}` : kind !== undefined ? `分類に一致: ${kind}` : null;
+  if (old) return found(['過去の名刺', 'Past card'], `${shortCompany(companyOf(old))} ${titleOf(old)}`);
+  const line = person.memo.split('\n').find((l) => has(fold(l)));
+  if (line) return found(['メモ', 'Note'], line.trim().slice(0, 60));
+  const same = (v: string) => has(fold(v)), tag = person.tags.flatMap((id) => state.tags.get(id)?.name ?? []).find(same);
+  // 分類は、保存している値（日本語）でも、見えている言葉でも見つかる
+  const kind = [person.industry, person.occupation, ...cards.map((c) => c.data.seniority)].find((v) => same(v) || same(word(v)));
+  return tag !== undefined ? found(['タグ', 'Tag'], tag) : kind !== undefined ? found(['分類', 'Category'], word(kind)) : null;
 }
 
 /** 空白で区切った言葉が、すべて見つかる人だけを残す */
@@ -104,15 +111,17 @@ const ORDER: Record<Order, (a: Row, b: Row) => number> = {
 };
 
 const ROWS = 'あかさたなはまやらわ';
-function rowName(person: Person): string {
+/** よみの行。先頭の仮名で表す。英字は A、どちらでもなければ空 */
+function rowOf(person: Person): string {
   const first = reading(person).normalize('NFD')[0] ?? '';
-  if (/[a-z0-9]/.test(first)) return 'A–Z';
-  if (first < 'あ' || first > 'ん') return 'その他';
+  if (/[a-z0-9]/.test(first)) return 'A';
+  if (first < 'あ' || first > 'ん') return '';
   let row = 'あ';
   for (const r of ROWS) if (first >= r) row = r;
-  return `${row}行`;
+  return row;
 }
-const rowOrder = (title: string): number => { const i = ROWS.indexOf(title[0]!); return i >= 0 && title.endsWith('行') ? i : title === 'A–Z' ? 50 : 60; };
+const rowOrder = (row: string): number => (row === '' ? 60 : row === 'A' ? 50 : ROWS.indexOf(row));
+const rowText = (row: string): string => (row === '' ? t('その他', 'Other') : row === 'A' ? 'A–Z' : t(`${row}行`, `${kanaToRomaji(row).replace(/^./, (c) => c.toUpperCase())} row`));
 
 const gather = <T>(items: T[], key: (item: T) => string): Map<string, T[]> => {
   const out = new Map<string, T[]>();
@@ -141,16 +150,16 @@ export function buildListing(group: Group): Listing {
   let sections: Section[];
   if (group === 'none') sections = [{ key: 'none', title: '', rows }];
   else if (group === 'm') {
-    sections = [...gather(rows, (r) => newest(r.person).slice(0, 7))].sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => ({ key: `m|${k}`, title: k ? `${k.slice(0, 4)}年${Number(k.slice(5))}月` : 'もらった日は不明', rows: v }));
-  } else if (group === 'row') sections = [...gather(rows, (r) => rowName(r.person))].sort((a, b) => rowOrder(a[0]) - rowOrder(b[0])).map(([k, v]) => ({ key: `row|${k}`, title: k, rows: v }));
+    sections = [...gather(rows, (r) => newest(r.person).slice(0, 7))].sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => ({ key: `m|${k}`, title: monthText(k), rows: v }));
+  } else if (group === 'row') sections = [...gather(rows, (r) => rowOf(r.person))].sort((a, b) => rowOrder(a[0]) - rowOrder(b[0])).map(([k, v]) => ({ key: `row|${k}`, title: rowText(k), rows: v }));
   else {
     const yomi = (r: Row) => fold(r.card?.data.companyKana || shortCompany(r.card ? companyOf(r.card) : ''));
     // 字体や「株式会社」の位置が違っても、同じ会社としてまとめる
     sections = [...gather(rows, (r) => (r.card ? fold(shortCompany(companyOf(r.card))) : ''))]
       .sort((a, b) => compareReading(yomi(a[1][0]!), yomi(b[1][0]!)))
       .map(([k, v]) => {
-        const section: Section = { key: `${group}|${k}`, title: (v[0]!.card && companyOf(v[0]!.card)) || '会社の記載なし', rows: v };
-        if (group === 'dep') section.children = [...gather(v, (r) => (r.card ? (departmentOf(r.card)[0] ?? '') : ''))].sort((a, b) => Number(!a[0]) - Number(!b[0]) || compareReading(fold(a[0]), fold(b[0]))).map(([d, w]) => ({ key: `dep|${k}|${d}`, title: d || '部署の記載なし', rows: w }));
+        const section: Section = { key: `${group}|${k}`, title: (v[0]!.card && companyOf(v[0]!.card)) || t('会社の記載なし', 'No Company'), rows: v };
+        if (group === 'dep') section.children = [...gather(v, (r) => (r.card ? (departmentOf(r.card)[0] ?? '') : ''))].sort((a, b) => Number(!a[0]) - Number(!b[0]) || compareReading(fold(a[0]), fold(b[0]))).map(([d, w]) => ({ key: `dep|${k}|${d}`, title: d || t('部署の記載なし', 'No Department'), rows: w }));
         return section;
       });
   }

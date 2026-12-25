@@ -1,5 +1,6 @@
 import type { Card, CardData, ImageSide, Person, Tag } from '../../shared/model';
 import { encodeUpload } from '../../shared/upload';
+import { t } from './lang';
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -92,27 +93,28 @@ export const api = {
   destroy: (t: TrashItem) => call('DELETE', `/api/trash/${t.kind}/${t.id}`, { version: t.version }),
 };
 
-const MESSAGES: Record<string, string> = {
-  offline: '通信できませんでした。電波の届く場所でもう一度お試しください',
-  signed_out: 'ログインし直してください',
-  conflict: 'ほかの操作で変わっていたため、読み直しました',
-  ...(__DEMO__ ? { demo: 'デモでは、文字の読み取りは利用できません' } : {}),
-  tag_exists: '同じ名前のタグがあります',
-  too_many_tags: 'タグは100個まで作れます。使わないタグを消してください',
-  too_large: '画像が大きすぎます',
-  bad_image: 'この画像は登録できません',
-  memo_too_long: '2人のメモを合わせると長すぎます。どちらかを短くしてから、もう一度お試しください',
+const MESSAGES: Record<string, readonly [ja: string, en: string]> = {
+  offline: ['通信できませんでした。電波の届く場所でもう一度お試しください', 'No connection. Try again when you’re back online'],
+  signed_out: ['ログインし直してください', 'Please sign in again'],
+  conflict: ['ほかの操作で変わっていたため、読み直しました', 'This was changed elsewhere, so the latest version was loaded'],
+  ...(__DEMO__ ? { demo: ['デモでは、文字の読み取りは利用できません', 'Reading text isn’t available in the demo'] as const } : {}),
+  tag_exists: ['同じ名前のタグがあります', 'A tag with this name already exists'],
+  too_many_tags: ['タグは100個まで作れます。使わないタグを消してください', 'You can create up to 100 tags. Delete some you don’t use'],
+  too_large: ['画像が大きすぎます', 'The image is too large'],
+  bad_image: ['この画像は登録できません', 'This image can’t be used'],
+  memo_too_long: ['2人のメモを合わせると長すぎます。どちらかを短くしてから、もう一度お試しください', 'The two notes are too long to combine. Shorten one and try again'],
 };
-export const messageOf = (error: unknown): string => (error instanceof ApiError && MESSAGES[error.code]) || 'うまくいきませんでした。もう一度お試しください';
+export const messageOf = (error: unknown): string => t(...((error instanceof ApiError && MESSAGES[error.code]) || ['うまくいきませんでした。もう一度お試しください', 'Something went wrong. Please try again'] as const));
 
-export const READ_ERRORS: Record<string, string> = {
-  daily_limit: '今日の読み取り上限に達しました。明日もう一度お試しください',
-  ai_key: 'Claude APIのキーが正しくありません',
-  ai_credit: 'Claude APIの残高が足りません',
-  ai_busy: 'Claude APIが混み合っています',
-  ai_unreachable: 'Claude APIにつながりませんでした',
-  ai_refused: 'この画像は読み取りを断られました',
-  image_missing: '画像が見つかりません',
-  stalled: '読み取りが途中で止まりました',
-  gave_up: '3回試しましたが、読み取れませんでした',
+const READ_ERRORS: Record<string, readonly [ja: string, en: string]> = {
+  daily_limit: ['今日の読み取り上限に達しました。明日もう一度お試しください', 'You’ve reached today’s scan limit. Try again tomorrow'],
+  ai_key: ['Claude APIのキーが正しくありません', 'The Claude API key isn’t valid'],
+  ai_credit: ['Claude APIの残高が足りません', 'Your Claude API credit is too low'],
+  ai_busy: ['Claude APIが混み合っています', 'The Claude API is busy'],
+  ai_unreachable: ['Claude APIにつながりませんでした', 'Couldn’t reach the Claude API'],
+  ai_refused: ['この画像は読み取りを断られました', 'Claude declined to read this image'],
+  image_missing: ['画像が見つかりません', 'The image is missing'],
+  stalled: ['読み取りが途中で止まりました', 'Scanning stopped partway'],
+  gave_up: ['3回試しましたが、読み取れませんでした', 'Couldn’t read this card after 3 tries'],
 };
+export const readError = (code: string | null): string => t(...(READ_ERRORS[code ?? ''] ?? ['時間を空けてお試しください', 'Please try again later'] as const));

@@ -3,6 +3,7 @@ import { render, type ComponentChildren, type CSSProperties } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { state, toast, undoing, update } from '../store';
 import { Icon, type IconName } from './icon';
+import { t } from '../lib/lang';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -138,7 +139,7 @@ export function Sheet({ open, onClose, title, children, tall = false }: { open: 
     <Front>
       <div class={`dim ${cls}`} onClick={onClose} />
       <div class={`sheet ${tall ? 'tall' : ''} ${cls}`} role="dialog" aria-modal="true" aria-label={last.title}>
-        <div class="sh2"><h2>{last.title}</h2><button type="button" class="o" aria-label="閉じる" onClick={onClose}><Icon name="x" /></button></div>
+        <div class="sh2"><h2>{last.title}</h2><button type="button" class="o" aria-label={t('閉じる', 'Close')} onClick={onClose}><Icon name="x" /></button></div>
         <div class="sc">{last.children}</div>
       </div>
     </Front>
@@ -160,7 +161,7 @@ export const Confirm = ({ open, onClose, title, text, action, onYes, plain = fal
     <p class="body">{text}</p>
     <div class="act2">
       <button type="button" class={`btn ${plain ? 'pri' : 'danger'}`} onClick={() => { onClose(); onYes(); }}>{action}</button>
-      <button type="button" class="btn" onClick={onClose}>やめる</button>
+      <button type="button" class="btn" onClick={onClose}>{t('やめる', 'Cancel')}</button>
     </div>
   </Sheet>
 );
@@ -171,7 +172,7 @@ export function ToastView() {
   return (
     <div class={`toast gl ${state.capture ? 'up' : ''} ${leaving ? 'is-leaving' : ''}`} role="status">
       <span>{value.text}</span>
-      {value.undo && <button type="button" onClick={() => { undoing.count++; update({ toast: null }); void Promise.resolve(value.undo?.()).finally(() => { undoing.count--; }); }}>元に戻す</button>}
+      {value.undo && <button type="button" onClick={() => { undoing.count++; update({ toast: null }); void Promise.resolve(value.undo?.()).finally(() => { undoing.count--; }); }}>{t('元に戻す', 'Undo')}</button>}
     </div>
   );
 }
@@ -179,9 +180,9 @@ export function ToastView() {
 export async function copy(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast('コピーしました');
+    toast(t('コピーしました', 'Copied'));
   } catch {
-    toast('コピーできませんでした');
+    toast(t('コピーできませんでした', 'Couldn’t copy'));
   }
 }
 
@@ -192,7 +193,7 @@ export function Fold({ open, onToggle, look, title, note, count, children }: { o
       <h3>
         <button type="button" class="ah" aria-expanded={open} onClick={onToggle}>
           <span class="al">{title}{note && <small>{note}</small>}</span>
-          <span class="ac">{count}人</span>
+          <span class="ac">{t(`${count}人`, `${count}`)}</span>
           <Icon name="down" />
         </button>
       </h3>

@@ -2,6 +2,7 @@
 // 端末の保存領域には書かない。
 import { ApiError } from './lib/api';
 import { editPerson, state, toast } from './store';
+import { t } from './lib/lang';
 
 interface Draft {
   name: string;
@@ -52,7 +53,7 @@ function save(id: string): Promise<void> {
 }
 
 async function send(id: string, d: Draft): Promise<void> {
-  d.note = '保存しています';
+  d.note = t('保存しています', 'Saving…');
   tell();
   for (;;) {
     const text = d.text;
@@ -62,11 +63,11 @@ async function send(id: string, d: Draft): Promise<void> {
       const code = error instanceof ApiError ? error.code : '';
       if (code === 'not_found') {
         drafts.delete(id);
-        return toast(`${d.name}さんは消されているため、メモを保存できませんでした`);
+        return toast(t(`${d.name}さんは消されているため、メモを保存できませんでした`, `${d.name} was deleted, so the note couldn’t be saved`));
       }
-      if (!d.failed && code !== 'signed_out') toast('メモをまだ保存できていません。つながりしだい保存します');
+      if (!d.failed && code !== 'signed_out') toast(t('メモをまだ保存できていません。つながりしだい保存します', 'Your notes aren’t saved yet. They’ll be saved once you’re back online'));
       d.failed = true;
-      d.note = '保存できていません';
+      d.note = t('保存できていません', 'Not saved');
       if (code !== 'signed_out') d.timer = window.setTimeout(() => void save(id), 4000);
       return;
     }

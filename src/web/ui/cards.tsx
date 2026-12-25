@@ -5,6 +5,7 @@ import { shortCompany } from '../../shared/text';
 import { useCardImage, useCast } from '../lib/images';
 import { companyOf, currentCards, nameOf, roleOf, titleOf } from '../lib/listing';
 import { attempt, cardsOf, editCard } from '../store';
+import { count, t } from '../lib/lang';
 
 const HUES = ['#1f5f8b', '#9a7b2f', '#2f7f9e', '#7a2f4f', '#3d6fb6', '#4b7d4a', '#8c4a2f', '#4a4a6a'];
 /** 会社ごとに決まる色。画像を読み込むまでの仮の名刺と、背景に使う */
@@ -67,7 +68,7 @@ export function ToneButton({ card, side }: { card: Card; side: 'front' | 'back' 
     await attempt(() => editCard(card.id, () => ({ toned: !card.toned })));
     setBusy(false);
   };
-  return <button type="button" disabled={busy} onClick={() => void turn()}>{card.toned ? '元の色に戻す' : '色味を整える'}</button>;
+  return <button type="button" disabled={busy} onClick={() => void turn()}>{card.toned ? t('元の色に戻す', 'Use Original Color') : t('色味を整える', 'Adjust Color')}</button>;
 }
 
 /** hold を付けた行は、長押しで小さなウィンドウを開ける（ui/peek.tsx） */
@@ -81,7 +82,7 @@ export function PersonRow({ person, card, hit, text, onOpen, hold = false }: { p
           {card && <CardFace card={card} />}
         </span>
         <span class="tx">
-          <b>{person.name}{cards.length > 1 && <small>{cards.length}枚</small>}</b>
+          <b>{person.name}{cards.length > 1 && <small>{t(`${cards.length}枚`, count(cards.length, 'card'))}</small>}</b>
           {text !== undefined ? <span>{text}</span> : currentCards(person.id).slice(0, 2).map((c) => <span key={c.id}>{shortCompany(companyOf(c))}　{titleOf(c)}</span>)}
           {hit && <em>{hit}</em>}
         </span>

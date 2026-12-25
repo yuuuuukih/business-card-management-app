@@ -7,6 +7,7 @@ import { api, ApiError } from './lib/api';
 import { companyOf } from './lib/listing';
 import { flushMemo } from './memo';
 import { attempt, cardsOf, changed, drop, editPerson, loadAll, openCards, put, revision, state, toast, undoing, update } from './store';
+import { t } from './lib/lang';
 
 const undoFiling = (cardId: string) => async () => {
   const card = state.cards.get(cardId);
@@ -24,7 +25,7 @@ export async function fileAsNew(card: Card): Promise<boolean> {
   if (!r) return false;
   state.tagging.delete(card.id);
   put(r);
-  toast(`${r.person.name}さんを登録しました`, undoFiling(card.id));
+  toast(t(`${r.person.name}さんを登録しました`, `Added ${r.person.name}`), undoFiling(card.id));
   return true;
 }
 
@@ -39,7 +40,7 @@ export async function mergeInto(card: Card, person: Person, relation: Relation, 
   if (!r) return false;
   for (const id of r.madePast) { const c = state.cards.get(id); if (c) put({ card: { ...c, isCurrent: false, version: c.version + 1 } }); }
   put(r);
-  toast(`${r.person.name}さんにまとめました`, undoFiling(card.id));
+  toast(t(`${r.person.name}さんにまとめました`, `Added to ${r.person.name}`), undoFiling(card.id));
   // 登録前に選んでおいたタグは、まとめた先の人に足す
   const extra = (state.tagging.get(card.id) ?? []).filter((t) => !r.person.tags.includes(t));
   state.tagging.delete(card.id);
@@ -62,7 +63,7 @@ export async function renameTag(tag: Tag, name: string): Promise<boolean> {
 export async function removeTag(tag: Tag): Promise<boolean> {
   if (!(await attempt(async () => { await api.deleteTag(tag.id); return true; }))) return false;
   await loadAll().catch(() => {});
-  toast(`「${tag.name}」を消しました`);
+  toast(t(`「${tag.name}」を消しました`, `Deleted “${tag.name}”`));
   return true;
 }
 
@@ -146,14 +147,14 @@ export async function joinPeople(person: Person, other: Person): Promise<void> {
   }
 }
 async function join(person: Person, other: Person): Promise<boolean> {
-  if (!(await flushMemo(person.id)) || !(await flushMemo(other.id))) return toast('メモを保存できてから、もう一度お試しください'), false;
+  if (!(await flushMemo(person.id)) || !(await flushMemo(other.id))) return toast(t('メモを保存できてから、もう一度お試しください', 'Try again once your notes are saved')), false;
   const into = state.people.get(person.id), from = state.people.get(other.id);
   const r = into && from && (await attempt(() => api.mergePeople(from, into)));
   if (!r) return false;
   put({ person: r }, ...cardsOf(other.id).map((c) => ({ card: { ...c, personId: r.id, version: c.version + 1 } })));
   drop(other.id);
   void loadAll().catch(() => {});
-  toast(`${other.name}さんの名刺を、${r.name}さんにまとめました`);
+  toast(t(`${other.name}さんの名刺を、${r.name}さんにまとめました`, `Moved ${other.name}’s cards to ${r.name}`));
   return true;
 }
 
@@ -162,14 +163,14 @@ export async function removePerson(person: Person): Promise<boolean> {
   person = state.people.get(person.id) ?? person;
   if (!(await attempt(async () => { await api.trashPerson(person); return true; }))) return false;
   drop(person.id, ...cardsOf(person.id).map((c) => c.id));
-  toast(`${person.name}さんをゴミ箱へ移しました`, restoreLatest('people', person.id));
+  toast(t(`${person.name}さんをゴミ箱へ移しました`, `Moved ${person.name} to Trash`), restoreLatest('people', person.id));
   return true;
 }
 
 export async function removeCard(card: Card): Promise<boolean> {
   if (!(await attempt(async () => { await api.trashCard(card); return true; }))) return false;
   drop(card.id);
-  toast('名刺をゴミ箱へ移しました', restoreLatest('cards', card.id));
+  toast(t('名刺をゴミ箱へ移しました', 'Moved the card to Trash'), restoreLatest('cards', card.id));
   return true;
 }
 

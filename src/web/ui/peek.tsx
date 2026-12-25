@@ -5,6 +5,7 @@ import { state, update } from '../store';
 import { Icon } from './icon';
 import { calm, Front, holding, useEscape, type MenuItem } from './parts';
 import { PersonActions } from './person-menu';
+import { t } from '../lib/lang';
 
 // iPhoneの純正アプリの、長押しで開く小さなウィンドウとメニュー。数値は、純正の動きを測った公開の資料に合わせた。
 //
@@ -284,7 +285,7 @@ function Peek({ held, name, items, control, mute, onDone }: { held: Held; name: 
   const cut = full - row.h * (winW / row.w);
   return (
     <Front>
-      <div class="peek" ref={root} role="dialog" aria-modal="true" aria-label={`${name}さんの操作`} {...events}>
+      <div class="peek" ref={root} role="dialog" aria-modal="true" aria-label={t(`${name}さんの操作`, `Actions for ${name}`)} {...events}>
         <div class="peek-bg" ref={bg} />
         <div class="peek-win" ref={win} aria-hidden="true" style={{ width: `${winW}px`, height: `${full}px`, transform: asRow(row, 1) }}>
           <div class="peek-shadow" ref={shadow} style={{ height: `${full - cut}px` }} />

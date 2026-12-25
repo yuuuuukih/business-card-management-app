@@ -40,7 +40,7 @@ export const test = base.extend<{ dev: Dev; url: string; people: Partial<CardDat
     await page.addInitScript(CAMERA);
     await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP違反: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`)));
     await page.goto(url);
-    await expect(page.getByRole('heading', { name: '名刺', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^(名刺|Cards)$/ })).toBeVisible();
     await use(page);
     expect(problems.filter((p) => !/503|409|Failed to load resource/.test(p) && !(info.title.startsWith('外から差し込んだ') && /CSP|Content Security Policy|Refused/.test(p)))).toEqual([]);
   },

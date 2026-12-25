@@ -1,4 +1,5 @@
 // iPhoneの連絡先に渡すデータ（vCard 3.0）。書き方は、Appleの部品が書き出す形に合わせる
+import type { PhoneKind } from './constants';
 import type { Card, Person } from './model';
 import { isEmail, safeUrl, telDigits } from './text';
 
@@ -14,7 +15,7 @@ export interface Contact {
   companyKana: string;
   department: string;
   title: string;
-  phones: { label: string; value: string }[];
+  phones: { label: PhoneKind; value: string }[];
   emails: string[];
   urls: string[];
   address: { post: string; state: string; rest: string; japan: boolean } | null;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { Seniority } from '../shared/constants';
+import type { Industry, Occupation, Seniority } from '../shared/constants';
 import type { Card, Person, Tag } from '../shared/model';
 import { api, ApiError, messageOf, whenSignedOut, type CardPatch, type PersonPatch } from './lib/api';
 import { forgetImages } from './lib/images';
@@ -7,8 +7,8 @@ import { applyAppearance, loadAppearance, loadPrefs, savePrefs, type Appearance 
 
 export type Group = 'row' | 'co' | 'dep' | 'm' | 'none';
 export type Order = 'name' | 'lv' | 'new';
-export const GROUPS: [Group, string][] = [['row', '氏名の行'], ['co', '会社'], ['dep', '会社と部署'], ['m', 'もらった月'], ['none', 'まとめない']];
-export const ORDERS: [Order, string][] = [['name', '氏名順'], ['lv', '役職順'], ['new', 'もらった順']];
+export const GROUPS: readonly (readonly [Group, ja: string, en: string])[] = [['row', '氏名の行', 'Name'], ['co', '会社', 'Company'], ['dep', '会社と部署', 'Company & Department'], ['m', 'もらった月', 'Month Received'], ['none', 'まとめない', 'No Grouping']];
+export const ORDERS: readonly (readonly [Order, ja: string, en: string])[] = [['name', '氏名順', 'Name'], ['lv', '役職順', 'Position'], ['new', 'もらった順', 'Newest']];
 
 export type Tab = 'people' | 'review';
 export type Page = { kind: 'person'; id: string; cardId: string } | { kind: 'edit'; cardId: string } | { kind: 'settings' } | { kind: 'trash' };
@@ -41,7 +41,7 @@ const PREFS: Prefs = {
 
 /** 覚えていた設定を確かめる。知らない値が混ざっていても、開けなくなることのないように */
 function loadList(): Prefs {
-  const saved = loadPrefs<Record<string, unknown>>('meishi-list', {}), has = <T>(list: [T, string][], v: unknown): v is T => list.some(([k]) => k === v);
+  const saved = loadPrefs<Record<string, unknown>>('meishi-list', {}), has = <T>(list: readonly (readonly [T, string, string])[], v: unknown): v is T => list.some(([k]) => k === v);
   const order = { ...PREFS.order }, opened = { ...PREFS.opened }, from = (key: string) => { const v = saved[key]; return (v && typeof v === 'object' ? v : {}) as Record<string, unknown>; };
   for (const [g] of GROUPS) {
     const o = from('order')[g], p = from('opened')[g];
@@ -71,7 +71,7 @@ export const state = {
   instant: false,
   capture: false,
   query: '',
-  filter: { industry: '', occupation: '', seniority: '', tags: [] } as { industry: string; occupation: string; seniority: Seniority | ''; tags: string[] },
+  filter: { industry: '', occupation: '', seniority: '', tags: [] } as { industry: Industry | ''; occupation: Occupation | ''; seniority: Seniority | ''; tags: string[] },
   /** 開閉の状態。会社名を含むので、端末には保存しない */
   open: {} as Record<string, boolean>,
   prefs: loadList(),

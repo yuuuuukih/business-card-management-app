@@ -8,6 +8,7 @@ import { DemoStop } from '../ui/demo';
 import { Icon } from '../ui/icon';
 import { RoundButton, Segments } from '../ui/parts';
 import { waitingCount } from './review';
+import { count, named, t } from '../lib/lang';
 
 /** 撮った1面。直せるように、元の写真も登録が済むまで持っておく */
 interface Shot {
@@ -21,8 +22,8 @@ interface Shot {
 }
 /** 選んだ色味での見え方 */
 const seen = (s: { url: string; look: string | null }): string => (state.prefs.tone && s.look) || s.url;
-const TONES = [['on', '色味を整える'], ['off', '元の色']] as const;
-const TonePick = () => <Segments items={TONES} value={state.prefs.tone ? 'on' : 'off'} onChange={(v) => setPrefs({ tone: v === 'on' })} label="色味" />;
+const TONES = [['on', '色味を整える', 'Adjusted Color'], ['off', '元の色', 'Original']] as const;
+const TonePick = () => <Segments items={named(TONES)} value={state.prefs.tone ? 'on' : 'off'} onChange={(v) => setPrefs({ tone: v === 'on' })} label={t('色味', 'Color')} />;
 const middle = (w: number, h: number): Quad => {
   const cw = Math.min(w * 0.8, h * 0.8 * (91 / 55)), ch = cw * (55 / 91), x = (w - cw) / 2, y = (h - ch) / 2;
   return [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]];
@@ -117,7 +118,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     if (b) drop(b);
     setFront(null);
     void sendUpload(upload);
-    toast('読み取りを始めました。続けて撮れます');
+    toast(t('読み取りを始めました。続けて撮れます', 'Reading the card. You can keep scanning'));
     void nextPhoto();
   };
 
@@ -137,7 +138,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     } catch {
       failed = true;
       photo.close();
-      toast('この写真は使えませんでした');
+      toast(t('この写真は使えませんでした', 'This photo couldn’t be used'));
     } finally {
       free();
     }
@@ -149,7 +150,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     // 続けて2度押しても、1枚だけ撮る
     if (!v?.videoWidth || jobs.current || shooting.current) return;
     shooting.current = true;
-    try { await take(await createImageBitmap(v), side); } catch { toast('撮れませんでした。もう一度お試しください'); } finally { shooting.current = false; }
+    try { await take(await createImageBitmap(v), side); } catch { toast(t('撮れませんでした。もう一度お試しください', 'Couldn’t take the photo. Please try again')); } finally { shooting.current = false; }
   };
 
   /** 選んだ写真を1枚ずつ進める。写真から入れるときは、1枚を1人分の表面とする */
@@ -165,7 +166,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     try {
       const photo = await openPhoto(file).catch(() => null);
       if (photo) await take(photo, at);
-      else { toast('この写真は開けませんでした'); failed(); }
+      else { toast(t('この写真は開けませんでした', 'This photo couldn’t be opened')); failed(); }
     } finally {
       free();
     }
@@ -175,7 +176,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     if (front && files.length === 1) return void openThen(files[0]!, 'back', () => {});
     // 読み込みの途中で選び足したら、後ろに並べる
     const all = [...photos.current, ...files], over = all.length - MAX_PHOTOS;
-    if (over > 0) toast(`一度に読み込めるのは${MAX_PHOTOS}枚までです。残りの${over}枚は、後でもう一度選んでください`);
+    if (over > 0) toast(t(`一度に読み込めるのは${MAX_PHOTOS}枚までです。残りの${over}枚は、後でもう一度選んでください`, `You can import ${MAX_PHOTOS} photos at a time. Choose the other ${over} again later`));
     photos.current = all.slice(0, MAX_PHOTOS);
     setLeft(photos.current.length);
     // 撮りかけの表面があれば、表面だけの名刺として登録してから進む
@@ -183,7 +184,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     else if (!importing.current) void nextPhoto();
   };
   const close = () => {
-    if (front || left) toast(`${(front ? 1 : 0) + left}枚は登録していません`);
+    if (front || left) toast(t(`${(front ? 1 : 0) + left}枚は登録していません`, `${count((front ? 1 : 0) + left, 'card')} not saved`));
     drop(front);
     onClose();
   };
@@ -204,7 +205,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       setEditing(null);
       await keep(shot, at);
     } catch {
-      toast('うまく切り抜けませんでした');
+      toast(t('うまく切り抜けませんでした', 'Couldn’t crop the card'));
     }
     free();
   };
@@ -215,20 +216,20 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       <video ref={video} playsInline muted autoplay onLoadedData={() => setCamera('on')} onPause={onPause} />
       {frame && <svg viewBox={`0 0 ${frame.w} ${frame.h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon points={frame.quad.map((p) => p.map(Math.round).join(',')).join(' ')} style={{ strokeWidth: frame.w / 110 }} /></svg>}
       <div class="bar a">
-        <RoundButton icon="x" label="撮影をやめる" onClick={close} />
-        <Segments items={[['now', '今日もらった'], ['old', '過去分']] as const} value={state.prefs.mode} onChange={(mode) => setPrefs({ mode })} label="撮影モード" />
+        <RoundButton icon="x" label={t('撮影をやめる', 'Close camera')} onClick={close} />
+        <Segments items={named([['now', '今日もらった', 'Today'], ['old', '過去分', 'Earlier']])} value={state.prefs.mode} onChange={(mode) => setPrefs({ mode })} label={t('撮影モード', 'Scan mode')} />
       </div>
       <div class="msg">
-        {front && <button type="button" class="got gl" disabled={busy} onClick={() => setEditing({ photo: front.photo, quad: front.quad, turn: front.turn, side: 'front', from: front })}><img src={seen(front)} alt="切り抜いた名刺" /><span>切り抜きました<small>タップで直せます</small></span></button>}
+        {front && <button type="button" class="got gl" disabled={busy} onClick={() => setEditing({ photo: front.photo, quad: front.quad, turn: front.turn, side: 'front', from: front })}><img src={seen(front)} alt={t('切り抜いた名刺', 'Cropped card')} /><span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span></button>}
         {front?.look && <TonePick />}
-        <p class="gl" role="status">{busy ? '切り抜いています' : camera === 'denied' && !front ? 'カメラを使えません。写真から読み込んでください' : camera === 'starting' ? 'カメラを準備しています' : front ? '裏面を撮るか、「裏はなし」を押してください' : left ? `残り${left}枚` : state.prefs.mode === 'now' ? '枠が名刺に合ったら撮影' : 'もらった日は空欄で登録します'}</p>
+        <p class="gl" role="status">{busy ? t('切り抜いています', 'Cropping…') : camera === 'denied' && !front ? t('カメラを使えません。写真から読み込んでください', 'Camera unavailable. Import a photo instead') : camera === 'starting' ? t('カメラを準備しています', 'Starting the camera…') : front ? t('裏面を撮るか、「裏はなし」を押してください', 'Scan the back, or tap “No Back”') : left ? t(`残り${left}枚`, `${left} left`) : state.prefs.mode === 'now' ? t('枠が名刺に合ったら撮影', 'Shoot when the frame fits the card') : t('もらった日は空欄で登録します', 'The received date will be left blank')}</p>
       </div>
       <div class="bar b">
-        <RoundButton icon="img" label="写真から読み込む" onClick={() => picker.current?.click()} />
-        <button type="button" class="sh" aria-label="シャッター" disabled={camera !== 'on' || busy} onClick={() => void shoot()} />
-        {front ? <button type="button" class="pill gl" disabled={busy} onClick={() => submit(front, null)}>裏はなし</button> : <button type="button" class="pill gl" onClick={close}>完了{waiting ? ` ${waiting}` : ''}</button>}
+        <RoundButton icon="img" label={t('写真から読み込む', 'Import from photos')} onClick={() => picker.current?.click()} />
+        <button type="button" class="sh" aria-label={t('シャッター', 'Shutter')} disabled={camera !== 'on' || busy} onClick={() => void shoot()} />
+        {front ? <button type="button" class="pill gl" disabled={busy} onClick={() => submit(front, null)}>{t('裏はなし', 'No Back')}</button> : <button type="button" class="pill gl" onClick={close}>{t('完了', 'Done')}{waiting ? ` ${waiting}` : ''}</button>}
       </div>
-      <input ref={picker} type="file" accept="image/*" multiple hidden aria-label="写真を選ぶ" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
+      <input ref={picker} type="file" accept="image/*" multiple hidden aria-label={t('写真を選ぶ', 'Choose photos')} onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
     </div>
     {__DEMO__ && <DemoStop url={shown} onMore={goOn} onClose={() => { photos.current = []; goOn(); onClose(); }} />}
     {editing && <Editor {...editing} gains={gainsFor(editing.side)} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
@@ -262,7 +263,7 @@ function Editor({ photo, quad: start, turn: startTurn, gains, found, importing, 
   const letGo = () => { if (hold.current >= 0) { hold.current = -1; void render(quad, turn); } };
   return (
     <div class="ps scd edit-crop">
-      <div class="h sub-h"><h1>切り抜き</h1></div>
+      <div class="h sub-h"><h1>{t('切り抜き', 'Crop')}</h1></div>
       <div class="ed">
         <canvas ref={canvas} />
         <svg ref={pad} viewBox={`0 0 ${w} ${h}`}
@@ -273,12 +274,12 @@ function Editor({ photo, quad: start, turn: startTurn, gains, found, importing, 
           {quad.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={r} style={{ strokeWidth: r / 6 }} />)}
         </svg>
       </div>
-      <div class="hd"><h2>仕上がり</h2></div>
-      <div class="res">{preview && <img src={seen(preview)} alt="切り抜いた名刺" onLoad={(e) => e.currentTarget.classList.toggle('t', e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)} />}</div>
+      <div class="hd"><h2>{t('仕上がり', 'Result')}</h2></div>
+      <div class="res">{preview && <img src={seen(preview)} alt={t('切り抜いた名刺', 'Cropped card')} onLoad={(e) => e.currentTarget.classList.toggle('t', e.currentTarget.naturalHeight > e.currentTarget.naturalWidth)} />}</div>
       {preview?.look && <div class="pad tone"><TonePick /></div>}
-      <p class="note">{found ? '丸を動かして、名刺の角に合わせてください。' : '四隅を自動で見つけられませんでした。丸を名刺の角に合わせてください。'}</p>
-      <div class="act2"><button type="button" class="btn pri" disabled={busy} onClick={() => onDone(quad, turn)}>この切り抜きを使う</button><button type="button" class="btn" onClick={onDiscard}>{importing ? 'この写真を使わない' : '撮り直す'}</button></div>
-      <div class="top"><RoundButton icon="back" label="撮影へ戻る" onClick={onKeep} /><div class="r vb"><button type="button" class="o gl" aria-label="90度回す" onClick={() => { const t = (turn + 1) % 4; setTurn(t); void render(quad, t); }}><Icon name="turn" /></button></div></div>
+      <p class="note">{found ? t('丸を動かして、名刺の角に合わせてください。', 'Drag the circles to the corners of the card.') : t('四隅を自動で見つけられませんでした。丸を名刺の角に合わせてください。', 'The corners couldn’t be found automatically. Drag the circles to the corners of the card.')}</p>
+      <div class="act2"><button type="button" class="btn pri" disabled={busy} onClick={() => onDone(quad, turn)}>{t('この切り抜きを使う', 'Use This Crop')}</button><button type="button" class="btn" onClick={onDiscard}>{importing ? t('この写真を使わない', 'Skip This Photo') : t('撮り直す', 'Retake')}</button></div>
+      <div class="top"><RoundButton icon="back" label={t('撮影へ戻る', 'Back to camera')} onClick={onKeep} /><div class="r vb"><button type="button" class="o gl" aria-label={t('90度回す', 'Rotate 90°')} onClick={() => { const t = (turn + 1) % 4; setTurn(t); void render(quad, t); }}><Icon name="turn" /></button></div></div>
     </div>
   );
 }

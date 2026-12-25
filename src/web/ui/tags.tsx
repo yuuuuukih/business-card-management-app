@@ -5,6 +5,7 @@ import { addTag, removeTag, renameTag } from '../actions';
 import { state } from '../store';
 import { Icon } from './icon';
 import { Confirm, Heading } from './parts';
+import { count, t } from '../lib/lang';
 
 /** 名前を直すか、タグそのものを消す行 */
 function TagRow({ tag, onRemove }: { tag: Tag; onRemove: () => void }) {
@@ -12,8 +13,8 @@ function TagRow({ tag, onRemove }: { tag: Tag; onRemove: () => void }) {
   const save = async () => { const next = name.trim(); if (!next || next === tag.name) return setName(tag.name); if (!(await renameTag(tag, next))) setName(tag.name); };
   return (
     <li class="tag-row">
-      <input value={name} maxLength={LIMITS.tag} aria-label={`「${tag.name}」の名前`} autocomplete="off" autocorrect="off" enterkeyhint="done" onInput={(e) => setName(e.currentTarget.value)} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) e.currentTarget.blur(); }} />
-      <button type="button" aria-label={`「${tag.name}」を消す`} onClick={onRemove}><Icon name="bin" /></button>
+      <input value={name} maxLength={LIMITS.tag} aria-label={t(`「${tag.name}」の名前`, `Name of “${tag.name}”`)} autocomplete="off" autocorrect="off" enterkeyhint="done" onInput={(e) => setName(e.currentTarget.value)} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === 'Enter' && !e.isComposing) e.currentTarget.blur(); }} />
+      <button type="button" aria-label={t(`「${tag.name}」を消す`, `Delete “${tag.name}”`)} onClick={onRemove}><Icon name="bin" /></button>
     </li>
   );
 }
@@ -46,22 +47,22 @@ export function TagPicker({ value, onChange, make = false, hint }: { value: stri
   };
   return (
     <>
-      <div class="own-h"><p>{tags.length || make ? hint : 'まだタグがありません。人のページの「タグ」で作れます。'}</p>{make && tags.length > 0 && <button type="button" onClick={() => { setEditing(!editing); setAdding(false); }}>{editing ? '完了' : '名前を直す・消す'}</button>}</div>
+      <div class="own-h"><p>{tags.length || make ? hint : t('まだタグがありません。人のページの「タグ」で作れます。', 'No tags yet. Create them under “Tags” on a person’s page.')}</p>{make && tags.length > 0 && <button type="button" onClick={() => { setEditing(!editing); setAdding(false); }}>{editing ? t('完了', 'Done') : t('名前を直す・消す', 'Rename or Delete')}</button>}</div>
       {editing && tags.length > 0 ? (
         <ul class="pnl tag-rows">{tags.map((t) => <TagRow key={t.id} tag={t} onRemove={() => setTarget(t)} />)}</ul>
       ) : (
         <div class="ch">
           {tags.map((t) => <button type="button" key={t.id} aria-pressed={picked.includes(t.id)} onClick={() => toggle(t.id)}>{t.name}</button>)}
-          {make && !adding && <button type="button" class="new" onClick={() => { setAdding(true); setTimeout(() => box.current?.focus()); }}>＋ 追加</button>}
+          {make && !adding && <button type="button" class="new" onClick={() => { setAdding(true); setTimeout(() => box.current?.focus()); }}>{t('＋ 追加', '+ Add')}</button>}
         </div>
       )}
       {make && adding && !editing && (
         <form class="tag-new" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-          <input ref={box} value={text} maxLength={LIMITS.tag} placeholder="新しいタグの名前" aria-label="新しいタグの名前" autocomplete="off" autocorrect="off" enterkeyhint="done" onInput={(e) => setText(e.currentTarget.value)} />
-          <button type="submit" disabled={busy || !text.trim()}>追加</button>
+          <input ref={box} value={text} maxLength={LIMITS.tag} placeholder={t('新しいタグの名前', 'New tag name')} aria-label={t('新しいタグの名前', 'New tag name')} autocomplete="off" autocorrect="off" enterkeyhint="done" onInput={(e) => setText(e.currentTarget.value)} />
+          <button type="submit" disabled={busy || !text.trim()}>{t('追加', 'Add')}</button>
         </form>
       )}
-      <Confirm open={target !== null} onClose={() => setTarget(null)} title={`「${target?.name ?? ''}」を消しますか？`} text={used ? `付けている${used}人からも外れます。人や名刺は消えません。` : '人や名刺は消えません。'} action="タグを消す" onYes={async () => { const t = target!; if (await removeTag(t)) { latest.current = latest.current.filter((x) => x !== t.id); setPicked(latest.current); } }} />
+      <Confirm open={target !== null} onClose={() => setTarget(null)} title={t(`「${target?.name ?? ''}」を消しますか？`, `Delete “${target?.name ?? ''}”?`)} text={used ? t(`付けている${used}人からも外れます。人や名刺は消えません。`, `It will be removed from ${count(used, 'person', 'people')}. No people or cards will be deleted.`) : t('人や名刺は消えません。', 'No people or cards will be deleted.')} action={t('タグを消す', 'Delete Tag')} onYes={async () => { const t = target!; if (await removeTag(t)) { latest.current = latest.current.filter((x) => x !== t.id); setPicked(latest.current); } }} />
     </>
   );
 }
@@ -74,8 +75,8 @@ export function Tags({ ids, onEdit }: { ids: readonly string[]; onEdit: () => vo
   const names = tagNames(ids);
   return (
     <>
-      <Heading side={<button type="button" class="txt" onClick={onEdit}>{names.length ? 'タグを直す' : 'タグを付ける'}</button>}>タグ</Heading>
-      <div class="tg">{names.length ? names.map((t) => <span key={t}>{t}</span>) : <span class="no">まだ付けていません</span>}</div>
+      <Heading side={<button type="button" class="txt" onClick={onEdit}>{names.length ? t('タグを直す', 'Edit Tags') : t('タグを付ける', 'Add Tags')}</button>}>{t('タグ', 'Tags')}</Heading>
+      <div class="tg">{names.length ? names.map((t) => <span key={t}>{t}</span>) : <span class="no">{t('まだ付けていません', 'No tags yet')}</span>}</div>
     </>
   );
 }

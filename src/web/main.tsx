@@ -16,6 +16,7 @@ import { unsavedMemos } from './memo';
 import { loadAll, openCards, state, update, useStore, watchReading, type Page, type Tab } from './store';
 import { Icon } from './ui/icon';
 import { copy, leave, RoundButton, Segments, ToastView, useStack } from './ui/parts';
+import { count, t } from './lib/lang';
 
 function App() {
   const { phase } = useStore();
@@ -25,9 +26,9 @@ function App() {
     return (
       <div class="app" id="app">
         <div class="wait" role="status">
-          {phase === 'loading' && <><span class="spin" />読み込んでいます</>}
-          {phase === 'failed' && <><p><b>つながりませんでした</b>電波の届く場所で、もう一度お試しください。</p><button type="button" class="btn pri" onClick={() => { update({ phase: 'loading' }); void loadAll().catch(() => {}); }}>もう一度</button></>}
-          {phase === 'signedout' && <><p><b>ログインし直してください</b>安全のため、一定の期間ごとに確認しています。</p><Unsaved /><button type="button" class="btn pri" onClick={() => location.reload()}>ログイン</button></>}
+          {phase === 'loading' && <><span class="spin" />{t('読み込んでいます', 'Loading…')}</>}
+          {phase === 'failed' && <><p><b>{t('つながりませんでした', 'Couldn’t Connect')}</b>{t('電波の届く場所で、もう一度お試しください。', 'Try again when you’re back online.')}</p><button type="button" class="btn pri" onClick={() => { update({ phase: 'loading' }); void loadAll().catch(() => {}); }}>{t('もう一度', 'Try Again')}</button></>}
+          {phase === 'signedout' && <><p><b>{t('ログインし直してください', 'Please Sign In Again')}</b>{t('安全のため、一定の期間ごとに確認しています。', 'For your security, we check from time to time.')}</p><Unsaved /><button type="button" class="btn pri" onClick={() => location.reload()}>{t('ログイン', 'Sign In')}</button></>}
         </div>
         <ToastView />
       </div>
@@ -42,9 +43,9 @@ function Unsaved() {
   if (!memos.length && !cards) return null;
   return (
     <div class="unsaved">
-      {memos.map((text, i) => <section key={i}><h2>書いていたメモが、まだ保存できていません</h2><p>{text}</p><button type="button" class="btn" onClick={() => void copy(text)}>メモをコピー</button></section>)}
-      {memos.length > 0 && <p class="note">コピーしておき、ログインの後に貼り付けてください。</p>}
-      {cards > 0 && <p class="note">送れていない名刺が{cards}枚あります。ログインの後に、もう一度撮ってください。</p>}
+      {memos.map((text, i) => <section key={i}><h2>{t('書いていたメモが、まだ保存できていません', 'Your notes haven’t been saved yet')}</h2><p>{text}</p><button type="button" class="btn" onClick={() => void copy(text)}>{t('メモをコピー', 'Copy Notes')}</button></section>)}
+      {memos.length > 0 && <p class="note">{t('コピーしておき、ログインの後に貼り付けてください。', 'Copy them now, then paste them back after you sign in.')}</p>}
+      {cards > 0 && <p class="note">{t(`送れていない名刺が${cards}枚あります。ログインの後に、もう一度撮ってください。`, `${count(cards, 'card')} couldn’t be sent. Please take the photo again after you sign in.`)}</p>}
     </div>
   );
 }
@@ -79,8 +80,8 @@ function Main() {
       </div>
       {!capture && (
         <div class="dock">
-          <Segments<Tab> current cls="tabs" label="メイン" value={tab} onChange={go} items={[['people', <><Icon name="card" />名刺</>], ['review', <><Icon name="ok" />確認{waiting > 0 && <span class="badge">{waiting}</span>}</>]]} />
-          <RoundButton icon="cam" label="名刺を撮影" onClick={() => { if (!leave.ask?.()) update({ capture: true }); }} />
+          <Segments<Tab> current cls="tabs" label={t('メイン', 'Main')} value={tab} onChange={go} items={[['people', <><Icon name="card" />{t('名刺', 'Cards')}</>], ['review', <><Icon name="ok" />{t('確認', 'Review')}{waiting > 0 && <span class="badge">{waiting}</span>}</>]]} />
+          <RoundButton icon="cam" label={t('名刺を撮影', 'Scan a card')} onClick={() => { if (!leave.ask?.()) update({ capture: true }); }} />
         </div>
       )}
       {capture && <CapturePage onClose={() => update({ capture: false, pages: [], tab: !__DEMO__ && openCards().length + state.uploads.length > 0 ? 'review' : state.tab })} />}

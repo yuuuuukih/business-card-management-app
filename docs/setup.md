@@ -83,7 +83,7 @@ npm run release
 [Cloudflareの画面](https://dash.cloudflare.com/)で Zero Trust → Integrations → Identity providers を開き、「Passkeys」を追加する。「One-time PIN」（メールの確認コード）も入っていることを確かめる。
 
 **5-2. アプリの前に鍵を置く**
-Workers & Pages → `meishi` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic**、ポリシーはひとまず「Cloudflare account」にして「Apply Access」を押す。
+Workers & Pages → `meishi` → **Security** タブ → 「Manage Worker policies」を開く（Cloudflareの説明には「Access」タブとあるが、2026年12月の画面にはない）。Scopeは **All traffic**、ポリシーはひとまず「Cloudflare account」にして「Apply Access」を押す。「Make this Worker public（Bypass）」が最初から入っていたら、右端の「×」で外す。
 
 **5-3. 入れる人を自分だけにする**
 Zero Trust → Access controls → Applications で、いまできたアプリの編集を開き、次のとおりにする。
@@ -197,7 +197,7 @@ npm run release:mcp
 本人確認の値がまだないので、この時点では、ログインしても誰も通さない。
 
 **2. ログインを付ける**
-Workers & Pages → `meishi-mcp` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic**、ポリシーは名刺アプリと同じもの（自分だけを通すもの）にして「Apply Access」を押す。
+Workers & Pages → `meishi-mcp` → **Security** タブ → 「Manage Worker policies」を開く。Scopeを **All traffic** にし、**最初から入っている「Make this Worker public（Bypass）」を右端の「×」で外す**。「+ Add policy」から、名刺アプリと同じポリシー（自分だけを通すもの）を選び、「Apply Access」を押す。デモのときとは逆で、「Make this Worker public」を残すと、だれでもログインなしで入口まで来られる。
 
 続けて Zero Trust → Access controls → Applications で、**いまできた `meishi-mcp` 専用のアプリ**の編集を開く。アカウント全体をAccessで守っていると、名刺アプリと共用の設定も並んでいる。そちらは変えない。Managed OAuth を共用の設定でオンにすると、名刺アプリの入口の動きまで変わり、Claudeに渡るトークンの宛先も名刺アプリと同じになってしまう。
 

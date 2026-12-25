@@ -1,11 +1,30 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Card, Person } from '../../shared/model';
-import { contactOf } from '../../shared/vcard';
+import { contactOf, vcardOf } from '../../shared/vcard';
 import { handOver } from '../lib/handover';
+import { qrImage } from '../lib/qrimage';
 import { toast } from '../store';
 import { Sheet } from './parts';
 
-/** iPhoneの連絡先に渡す内容を見せ、本人が押したら共有メニューを開く */
+/** 連絡先を入れたQRコード。iPhoneでは、画像を長押しすると、中身に合った操作が出る */
+function Code({ text }: { text: string }) {
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true, made = '';
+    setUrl(undefined);
+    qrImage(text).then((blob) => { if (!live) return; made = blob ? URL.createObjectURL(blob) : ''; setUrl(made || null); }, () => live && setUrl(null));
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [text]);
+  if (url === null) return <p class="body">内容が長く、QRコードに入りません。下の「ほかの方法で渡す」を使ってください。</p>;
+  return (
+    <>
+      <div class="qr">{url ? <img src={url} alt="連絡先のQRコード" /> : <span class="spin" />}</div>
+      <p class="body give-how">QRコードを<b>長押し</b>し、出てきたメニューから連絡先に追加してください。</p>
+    </>
+  );
+}
+
+/** iPhoneの連絡先に渡す内容を見せ、本人の操作で渡す */
 export function ContactSheet({ person, card, open, onClose }: { person: Person; card: Card; open: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false), c = contactOf(person, card);
   const rows: [string, string][] = [
@@ -25,10 +44,10 @@ export function ContactSheet({ person, card, open, onClose }: { person: Person; 
   };
   return (
     <Sheet open={open} onClose={onClose} title="連絡先に追加">
+      <Code text={vcardOf(c)} />
       <div class="pnl give">{rows.filter(([, v]) => v).map(([k, v], i) => <div class="kv" key={i}><span>{k}</span><b>{v}</b></div>)}</div>
-      <p class="body give-how">次に出る共有メニューで<b>「連絡先」</b>を選び、<b>「新規連絡先を作成」</b>を押してください。</p>
-      <div class="act2"><button type="button" class="btn pri" disabled={busy} onClick={() => void pass()}>共有メニューを開く</button></div>
       <p class="note">メモ、タグ、名刺の画像は渡しません。{__DEMO__ ? 'この人は架空です。試した後は、連絡先から消してください。' : '連絡先に入れた内容は、連絡先の利用を許可したほかのアプリからも見えます。'}</p>
+      <div class="act2"><button type="button" class="btn" disabled={busy} onClick={() => void pass()}>ほかの方法で渡す</button></div>
     </Sheet>
   );
 }

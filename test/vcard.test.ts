@@ -1,9 +1,9 @@
 // 連絡先に渡すデータ。Macでは、iPhoneと同じAppleの部品に読ませて確かめる（読むだけで、連絡先には何も加えない）
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import type { Card, CardData, Person } from '../src/shared/model';
 import { contactOf, vcardOf } from '../src/shared/vcard';
+import { onMac, runApple } from './apple';
 import { aiCard } from './harness-data';
 
 const person = (name: string, kana = '', memo = ''): Person => ({ id: 'p', name, kana, romaji: '', industry: 'その他', occupation: 'その他', memo, tags: [], createdAt: 0, updatedAt: 0, version: 1 });
@@ -22,8 +22,7 @@ function run([text]) {
     out.push(o); }
   return JSON.stringify(out);
 }`;
-const apple = (text: string) => JSON.parse(execFileSync('osascript', ['-l', 'JavaScript', '-e', SCRIPT, text], { encoding: 'utf8' }));
-const onMac = { skip: process.platform !== 'darwin' && 'Macだけで動く' };
+const apple = (text: string) => JSON.parse(runApple(SCRIPT, text));
 
 test('日本語の名刺は、姓と名、よみ、所属、電話の種類まで連絡先に入る', onMac, () => {
   const c = make(person('髙橋 健太郎', 'たかはし けんたろう', '内緒のメモ'), {

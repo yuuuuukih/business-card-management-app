@@ -1,5 +1,6 @@
 // 公開デモ。だれでも開けるので、外へ何も送らないことと、本物につながらないことを確かめる
 import { readdirSync, readFileSync } from 'node:fs';
+import { readCode } from '../apple';
 import { serveDemo } from '../static';
 import { audit, CAMERA, expect, plain, settled, type Page } from './fixtures';
 
@@ -351,10 +352,10 @@ test.describe('連絡先に追加', () => {
   });
   const given = (page: Page) => page.evaluate(() => (window as unknown as { __given: Given[] }).__given);
   const how = (page: Page, value: string) => page.evaluate((v) => { (window as unknown as { __how: string }).__how = v; }, value);
-  const sheet = (page: Page) => page.getByRole('dialog', { name: '連絡先に追加' }), go = (page: Page) => page.getByRole('button', { name: '共有メニューを開く' });
+  const sheet = (page: Page) => page.getByRole('dialog', { name: '連絡先に追加' }), go = (page: Page) => page.getByRole('button', { name: 'ほかの方法で渡す' });
   const start = async (page: Page) => { await page.getByRole('button', { name: 'その他の操作' }).tap(); await page.getByRole('menuitem', { name: '連絡先に追加' }).tap(); await settled(page); };
 
-  test('渡す内容を見せてから、選んだ名刺の1人分だけを共有メニューに渡す。メモは渡さない', async ({ page }) => {
+  test('QRコードと渡す内容を見せる。選んだ名刺の1人分だけで、メモは渡さない', async ({ page }) => {
     await stub(page);
     await openPerson(page, '髙橋 健太郎');
     await page.getByRole('textbox', { name: 'メモ' }).fill('内緒のメモ');
@@ -362,8 +363,14 @@ test.describe('連絡先に追加', () => {
     await start(page);
     for (const t of ['髙橋 健太郎（たかはし けんたろう）', '青葉精機株式会社', '03-0000-0142']) await expect(sheet(page).getByText(t)).toBeVisible();
     await audit(page, '.sheet');
-    await page.setViewportSize({ width: 402, height: 812 }); // iPhone 17 Proで、ホーム画面から開いたとき。注意書きまで、送らずに見える
-    expect(await page.locator('.sheet .sc').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 402, height: 812 }); // iPhone 17 Proで、ホーム画面から開いたとき。QRコードと使い方は、送らずに見える
+    await page.locator('.sheet .sc').evaluate((e) => { e.scrollTop = 0; });
+    const code = page.getByRole('img', { name: '連絡先のQRコード' });
+    await expect(code).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.give-how')).toBeInViewport({ ratio: 1 });
+    // 長押しのメニューが出るのは、QRコードだけ
+    expect(await code.evaluate((e) => [getComputedStyle(e).getPropertyValue('-webkit-touch-callout'), getComputedStyle(e.closest('.sheet')!).getPropertyValue('-webkit-touch-callout')])).toEqual(await page.evaluate(() => (CSS.supports('-webkit-touch-callout', 'none') ? ['default', 'none'] : ['', ''])));
+    if (process.platform === 'darwin') expect(readCode(Buffer.from(await code.evaluate((e) => { const i = e as HTMLImageElement, c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d')!.drawImage(i, 0, 0); return c.toDataURL('image/png').split(',')[1]!; }), 'base64'))).toMatch(/^BEGIN:VCARD\r\nVERSION:3\.0\r\nN:髙橋;健太郎;;;\r\n[^]*ORG:青葉精機株式会社;営業本部[^]*END:VCARD\r\n$/);
     expect(await given(page)).toEqual([]); // 見せただけでは渡さない
     await go(page).tap();
     await expect(sheet(page)).toHaveCount(0);

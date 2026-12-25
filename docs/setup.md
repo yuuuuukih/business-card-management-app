@@ -41,7 +41,7 @@ npx wrangler login
 npx wrangler d1 create meishi
 ```
 
-表示された `database_id` を、[wrangler.jsonc](../wrangler.jsonc) の `database_id`に書き写します。最初に入っているのは、このリポジトリの持ち主の番号なので、必ず書き換えてください。続けて、残りの置き場所を作ります。
+表示された `database_id` を、[wrangler.jsonc](../wrangler.jsonc) と [wrangler.mcp.jsonc](../wrangler.mcp.jsonc) の `database_id` に書き写します。最初に入っているのは、このリポジトリの持ち主の番号なので、2つとも必ず書き換えてください（そろっていないと、テストが知らせます）。続けて、残りの置き場所を作ります。
 
 ```bash
 npx wrangler r2 bucket create meishi-images
@@ -55,7 +55,7 @@ npx wrangler queues create meishi-read
 npx wrangler d1 migrations apply meishi --remote
 ```
 
-書き換えた wrangler.jsonc をコミットします（この番号は秘密ではありません）。
+書き換えた2つのファイルをコミットします（この番号は秘密ではありません）。
 
 ```bash
 git commit -am "D1の番号を設定"

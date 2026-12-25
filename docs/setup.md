@@ -194,12 +194,12 @@ DEMO_AT=https://meishi-demo.business-card-management-app.workers.dev/ npx playwr
 npm run release:mcp
 ```
 
-この時点では、誰も通さない。
+本人確認の値がまだないので、この時点では、ログインしても誰も通さない。
 
 **2. ログインを付ける**
-Workers & Pages → `meishi-mcp` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic** にして「Apply Access」を押す。
+Workers & Pages → `meishi-mcp` → Access → 「Protect this Worker behind Access」を選ぶ。範囲は **All traffic**、ポリシーは名刺アプリと同じもの（自分だけを通すもの）にして「Apply Access」を押す。
 
-続けて Zero Trust → Access controls → Applications で、いまできたアプリの編集を開く。
+続けて Zero Trust → Access controls → Applications で、**いまできた `meishi-mcp` 専用のアプリ**の編集を開く。アカウント全体をAccessで守っていると、名刺アプリと共用の設定も並んでいる。そちらは変えない。Managed OAuth を共用の設定でオンにすると、名刺アプリの入口の動きまで変わり、Claudeに渡るトークンの宛先も名刺アプリと同じになってしまう。
 
 | 項目 | 設定 |
 |---|---|

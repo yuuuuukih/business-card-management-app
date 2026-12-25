@@ -141,5 +141,6 @@ main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:tran
 html:lang(en){--kv:88px;--give:86px;--f2:104px}
 html:lang(en) .turn [lang=ja],html:lang(ja) .turn [lang=en]{display:none}
 html:lang(en) .why span::before{content:"Same "}html:lang(en) .why .no::before{content:"Different "}
-html:lang(en) .pills button{padding:0 10px}
+html:lang(en) .pills{gap:5px}html:lang(en) .pills button{padding:0 9px}
+@media (max-width:350px){html:lang(en) .cs button{font-size:12px}}
 html:lang(en) .stamp div{writing-mode:horizontal-tb;font-size:19px;letter-spacing:.04em}

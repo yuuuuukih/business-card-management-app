@@ -15,7 +15,8 @@ async function press(page: Page, i: number, ms: number): Promise<{ x: number; y:
 const hold = async (page: Page, i = 0) => { const at = await press(page, i, 620); await page.mouse.up(); await expect(page.locator('.peek.open')).toBeVisible(); await settled(page); return at; };
 /** 開閉の動きのうち、iPhoneが1コマごとに描き直すことになるもの */
 const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => ((a.effect as KeyframeEffect).target as Element)?.closest('.peek')).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => [...Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'opacity'].includes(n)), ...(/linear\(|steps/.test(k.easing) ? [k.easing] : [])])));
-const closed = async (page: Page) => { await expect(page.locator('.peek')).toHaveCount(0); expect(await rows(page).evaluateAll((l) => l.filter((e) => getComputedStyle(e).opacity !== '1').length)).toBe(0); expect(await page.locator('main[data-still]').count()).toBe(0); };
+/** 閉じた後に、何も残っていない。行を集めてから調べるまでの間に一覧から外れた行は、透け具合が空になるので数えない */
+const closed = async (page: Page) => { await expect(page.locator('.peek')).toHaveCount(0); expect(await rows(page).evaluateAll((l) => l.filter((e) => e.isConnected && getComputedStyle(e).opacity !== '1').length)).toBe(0); expect(await page.locator('main[data-still]').count()).toBe(0); };
 
 test.describe('長押し', () => {
   test.beforeEach(async ({ page, dev }) => {

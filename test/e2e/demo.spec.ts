@@ -368,6 +368,7 @@ test.describe('連絡先に追加', () => {
     const code = page.getByRole('img', { name: '連絡先のQRコード' });
     await expect(code).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.give-how')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.give-how')).toHaveText('QRコードを長押しし、「QRコード」→「連絡先に追加」の順に選んでください。'); // iPhoneのメニューの言葉のまま
     // 長押しのメニューが出るのは、QRコードだけ
     expect(await code.evaluate((e) => [getComputedStyle(e).getPropertyValue('-webkit-touch-callout'), getComputedStyle(e.closest('.sheet')!).getPropertyValue('-webkit-touch-callout')])).toEqual(await page.evaluate(() => (CSS.supports('-webkit-touch-callout', 'none') ? ['default', 'none'] : ['', ''])));
     if (process.platform === 'darwin') expect(readCode(Buffer.from(await code.evaluate((e) => { const i = e as HTMLImageElement, c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d')!.drawImage(i, 0, 0); return c.toDataURL('image/png').split(',')[1]!; }), 'base64'))).toMatch(/^BEGIN:VCARD\r\nVERSION:3\.0\r\nN:髙橋;健太郎;;;\r\n[^]*ORG:青葉精機株式会社;営業本部[^]*END:VCARD\r\n$/);

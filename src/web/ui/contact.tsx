@@ -19,7 +19,7 @@ function Code({ text }: { text: string }) {
   return (
     <>
       <div class="qr">{url ? <img src={url} alt="連絡先のQRコード" /> : <span class="spin" />}</div>
-      <p class="body give-how">QRコードを<b>長押し</b>し、出てきたメニューから連絡先に追加してください。</p>
+      <p class="body give-how">QRコードを<b>長押し</b>し、<b>「QRコード」</b>→<b>「連絡先に追加」</b>の順に選んでください。</p>
     </>
   );
 }

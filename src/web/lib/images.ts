@@ -85,11 +85,12 @@ export function useCardImage(card: Card | null, side: ImageSide, visible = true)
 
 /** 色味を整えると変わる面か。調べ終わるまでは false */
 export function useCast(card: Card, side: 'front' | 'back'): boolean {
-  const key = `${card.id}/${side}`, [found, setFound] = useState('');
+  // 表と裏の結果をまとめて持つ。面ごとに調べ直すと、裏返すたびに1コマだけ「わからない」に戻り、ボタンがちらつく
+  const { id } = card, [known, setKnown] = useState<{ id: string; pair: ReturnType<typeof pairOf> } | null>(null);
   useEffect(() => {
     let live = true;
-    pairFor(card).then((pair) => { if (live && pair[side]) setFound(key); }, () => {});
+    pairFor(card).then((pair) => { if (live) setKnown({ id, pair }); }, () => {});
     return () => { live = false; };
-  }, [key]);
-  return found === key;
+  }, [id]);
+  return known?.id === id && known.pair[side] !== null;
 }

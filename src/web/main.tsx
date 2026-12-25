@@ -4,7 +4,7 @@ import './styles/ui.css';
 import './styles/app.css';
 import { watchFit } from './lib/fit';
 import { applyAppearance } from './lib/theme';
-import { pressedTop, watchTop } from './lib/totop';
+import { pressedTop, toTop, watchTop } from './lib/totop';
 import { fileClear } from './actions';
 import { CapturePage } from './pages/capture';
 import { EditPage } from './pages/edit';
@@ -61,7 +61,8 @@ function Main() {
     return p.kind === 'settings' ? <SettingsPage back={back} /> : <TrashPage back={back} />;
   };
   const place = (i: number) => (i === pages.length ? 'top' : i === pages.length - 1 ? 'under' : 'deep');
-  const go = (next: Tab) => { if (!(pages.length === 1 && next === tab) && leave.ask?.()) return; if (pages.length === 1 && next === tab) back(); else update({ tab: next, pages: [] }); };
+  /** 下のタブ。いま見えている一覧のタブなら、一番上へ戻す。上に1ページだけ重なっていれば、それを閉じる */
+  const go = (next: Tab) => { if (!pages.length && next === tab) return toTop(); if (!(pages.length === 1 && next === tab) && leave.ask?.()) return; if (pages.length === 1 && next === tab) back(); else update({ tab: next, pages: [] }); };
   return (
     <div class={`app ${capture ? 'cam' : ''}`} id="app">
       <div class="stack" ref={box} {...gestures}>

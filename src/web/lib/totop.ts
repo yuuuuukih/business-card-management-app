@@ -1,4 +1,4 @@
-// 画面の上を押すと、一番上まで戻る。押せる場所は2つある。
+// 画面の上か、いま開いている下のタブを押すと、一番上まで戻る。画面の上で押せる場所は2つある。
 //   1. 時計の並び。iPhoneは、ここを押すとページ全体を一番上へ戻すが、中の枠（一覧や人のページ）は戻さない
 //      （WebKitは、枠の scrollsToTop を切っている）。押したことをページへ知らせる仕組みもない。
 //      そこで、ホーム画面から開いたときは、ページを1pxだけ下げておく。指が触れていないのに0へ戻ったら、押されたとみなす
@@ -16,6 +16,12 @@ function front(): HTMLElement | null {
 }
 function rise(el: HTMLElement): void {
   el.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+}
+
+/** いちばん手前の枠を、一番上へ戻す */
+export function toTop(): void {
+  const el = front();
+  if (el) rise(el);
 }
 
 /** 帯を押したのなら、一番上へ戻して true を返す。上に重なるボタンと検索欄は、それぞれの働きを優先する */
@@ -52,7 +58,6 @@ export function watchTop(): void {
     // 指で動かしたとき、キーボードや向きの変化で動いたとき、位置を合わせ直しているときは、押されたのではない
     const now = performance.now();
     if (finger || now - lifted < 150 || now < moving.until || typing()) return;
-    const el = front();
-    if (el) rise(el);
+    toTop();
   }, { passive: true });
 }

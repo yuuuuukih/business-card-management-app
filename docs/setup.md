@@ -4,7 +4,8 @@
 
 ## 用意するもの
 
-- このMac（Node.js 22.12以上）
+- MacかLinuxのパソコン（Node.js 22.12以上とGit）
+- このリポジトリのコピー（`git clone --no-tags` で取得する。わけは[README](../README.md#自分用に作る)）
 - メールアドレス（ログインの確認に使う。二段階認証を設定しておく）
 - 支払い方法（Cloudflareの登録に必要。無料枠の中なら0円）
 
@@ -40,7 +41,7 @@ npx wrangler login
 npx wrangler d1 create meishi
 ```
 
-表示された `database_id` を、[wrangler.jsonc](../wrangler.jsonc) の `database_id`（0が並んでいるところ）に書き写します。続けて、残りの置き場所を作ります。
+表示された `database_id` を、[wrangler.jsonc](../wrangler.jsonc) の `database_id`に書き写します。最初に入っているのは、このリポジトリの持ち主の番号なので、必ず書き換えてください。続けて、残りの置き場所を作ります。
 
 ```bash
 npx wrangler r2 bucket create meishi-images
@@ -63,6 +64,12 @@ git commit -am "D1の番号を設定"
 R2のバケットの設定で、公開アクセス（r2.dev のアドレス、カスタムドメイン）が**どちらも無効**になっていることを確かめます。最初から無効です。
 
 ## 4. 一度公開する
+
+画面のテストに使うWebKitを、最初に1回だけ入れます。
+
+```bash
+npx playwright install webkit
+```
 
 ```bash
 npm run release
@@ -100,7 +107,7 @@ Zero Trust → Access controls → Access settings で、global session duration
 
 ## 6. 秘密情報を入れる
 
-1つずつ実行し、聞かれたら値を貼り付けます。値はCloudflareに保管され、GitHubにもこのMacのファイルにも残りません。
+1つずつ実行し、聞かれたら値を貼り付けます。値はCloudflareに保管され、GitHubにもパソコンのファイルにも残りません。
 
 ```bash
 npx wrangler secret put ACCESS_TEAM_DOMAIN

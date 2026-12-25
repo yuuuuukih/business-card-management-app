@@ -17,12 +17,14 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 /* 隠した部分がプログラムからも動かないようにする。入力欄に移ったときなどに、中身ごとずれるのを防ぐ */
 #root,.app,.stack,.layer{overflow:clip}
 @media(min-width:600px) and (min-height:501px){body{background:light-dark(#d9d2d8,#000)}.app{height:min(100%,880px);top:max(0px,calc(50% - 440px));border-radius:44px}}
-main,.ps{height:100%;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(120px + var(--sb));scrollbar-width:none}
+main,.ps{height:100%;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(120px + var(--sb))}
+/* スクロールバーは端末の標準のもの。iPhoneでは、動かしているあいだだけ右端に出る。色は、iPhoneの設定ではなくアプリの外観に合わせる。マウスで使う画面では細くする */
+main,.ps{scrollbar-color:light-dark(#0006,#fff7) transparent}@media(hover:hover) and (pointer:fine){main,.ps{scrollbar-width:thin}}
 main.in>*{animation:in .32s ease-out}@keyframes in{from{opacity:0;transform:translateY(8px)}}
 .o{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;transition:transform .3s var(--ease)}.gl:active{transform:scale(1.06)}.o,.cv .gl{position:relative}
 .top{position:absolute;z-index:4;top:calc(14px + var(--st));left:16px;right:16px;display:flex;justify-content:space-between;pointer-events:none}.top>*{pointer-events:auto}.top .r{margin-left:auto;display:flex;gap:10px}
 .layer::before,.layer::after{content:"";position:absolute;left:0;right:0;z-index:3;pointer-events:none}
-.layer::before{top:0;height:92px;background:linear-gradient(var(--bg) 22%,transparent);opacity:0;transition:opacity .25s}.layer:has(>.scd)::before{opacity:1}.layer::after{bottom:0;height:120px;background:linear-gradient(transparent,var(--bg) 88%)}.cam .layer::after{display:none}.ps{touch-action:pan-y}.pick{touch-action:pan-x pan-y}
+.layer::before{top:0;height:92px;background:linear-gradient(var(--bg) 22%,transparent);opacity:0;transition:opacity .25s}.layer:has(>.scd)::before{opacity:1}.layer::after{bottom:0;height:120px;background:linear-gradient(transparent,var(--bg) 88%)}.layer::after,.layer:has(>main)::before{right:8px}.cam .layer::after{display:none}.ps{touch-action:pan-y}.pick{touch-action:pan-x pan-y}
 .dock{position:absolute;z-index:5;left:18px;right:18px;bottom:max(18px,calc(var(--sb) - 4px));display:flex;justify-content:space-between;pointer-events:none}.dock>*{pointer-events:auto}
 .dock .o{width:66px;height:66px;color:var(--ont);background:linear-gradient(155deg,color-mix(in srgb,var(--tint) 84%,#fff),color-mix(in srgb,var(--tint) 92%,transparent))}.dock .o svg{width:28px;height:28px}
 .badge{position:absolute;top:3px;left:calc(50% + 7px);min-width:20px;height:20px;border-radius:10px;padding:0 5px;background:var(--seal);color:var(--onseal);font:600 13px/20px -apple-system,sans-serif;text-align:center}

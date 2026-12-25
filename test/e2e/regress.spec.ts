@@ -537,8 +537,20 @@ test.describe('色味', () => {
       await expect.poll(() => hue(page, big)).toBe(after);
     };
     await compare(sides[0]);
-    await page.getByRole('button', { name: '裏面を見る' }).tap();
-    await settled(page);
+    // 裏返しても、色のボタンは一度も消えず、並びも動かない（1コマだけ消えて、ちらついたことがある）
+    await page.locator('.layer[data-at=top] .cap').evaluate((cap) => {
+      const seen = new Set<string>(), note = () => seen.add([...cap.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().left)).join('・'));
+      note();
+      new MutationObserver(note).observe(cap, { childList: true, subtree: true, characterData: true });
+      Object.assign(window, { __places: seen });
+    });
+    for (const name of ['裏面を見る', '表面を見る', '裏面を見る']) {
+      await page.getByRole('button', { name }).tap();
+      await settled(page);
+    }
+    const places = await page.evaluate(() => [...(window as unknown as { __places: Set<string> }).__places]);
+    expect(places).toHaveLength(1);
+    expect(places[0]).toMatch(/^\d+・\d+$/);
     await compare(sides[1]);
   });
   test('色の偏りがなければ、選択は出ない', async ({ page }) => {

@@ -217,6 +217,39 @@ test.describe('画面の上を押すと、一番上まで戻る', () => {
     expect(await at(main)).toBeGreaterThan(24);
   });
 
+  test('下のタブは、いま見えている一覧のものを押すと一番上へ戻る。ページが重なっていれば、先に閉じる', async ({ page }) => {
+    const main = list(page), tab = (name: string) => page.locator('.dock .tabs').getByRole('button', { name });
+    const y = await down(main);
+    await rows(page).nth(6).evaluate((e: HTMLElement) => e.click());
+    await settled(page);
+    await tab('名刺').tap();
+    await expect(page.locator('.stack > .layer')).toHaveCount(1);
+    await still(main, y); // 元の位置へ戻る
+    await tab('名刺').tap();
+    await expect.poll(() => at(main)).toBe(0);
+    // 確認のタブでも同じ
+    await tab('確認').tap();
+    await expect(page.getByRole('heading', { name: '確認', exact: true })).toBeVisible();
+    await down(main, 60);
+    await tab('確認').tap();
+    await expect.poll(() => at(main)).toBe(0);
+    await tab('名刺').tap();
+    await expect(rows(page).first()).toBeVisible();
+  });
+
+  test('スクロールバーを隠さない。色はアプリの外観に合わせ、上下のぼかしと重ねない', async ({ page }) => {
+    const bar = (selector: string) => page.locator(selector).evaluate((e) => { const s = getComputedStyle(e); return [s.scrollbarWidth, s.scrollbarColor.replace(/ ?rgba\(0, 0, 0, 0\)$| transparent$/, '')]; });
+    const look = async (name: string) => { await page.evaluate((v) => { document.documentElement.dataset['look'] = v; }, name); return bar('.layer > main'); };
+    const [light, dark] = [await look('light'), await look('dark')];
+    expect(light[0]).toBe('auto');
+    expect(light[1]).toMatch(/^rgba?\(0, 0, 0/);
+    expect(dark[1]).toMatch(/^rgba?\(255, 255, 255/);
+    expect(await page.locator('.layer').evaluate((e) => ['::before', '::after'].map((p) => getComputedStyle(e, p).right))).toEqual(['8px', '8px']);
+    await rows(page).first().tap();
+    await settled(page);
+    expect((await bar('.layer[data-at=top] > .ps'))[0]).toBe('auto');
+  });
+
   test('ブラウザーのタブでは、ページそのものは動かない', async ({ page }) => {
     expect(await page.evaluate(() => { scrollTo(0, 5); return [scrollY, document.scrollingElement!.scrollHeight - innerHeight]; })).toEqual([0, 0]);
   });

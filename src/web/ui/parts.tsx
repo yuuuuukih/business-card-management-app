@@ -207,8 +207,8 @@ export const leave: { ask: (() => boolean) | null } = { ask: null };
 /** 行の長押しで、小さなウィンドウが開いているか。そのあいだは、スワイプでページを動かさない */
 export const holding = { on: false };
 
-/** 重なるページ。上の層は右から入り、右へのスワイプか「戻る」で出ていく */
-export function useStack(depth: number, onBack: () => void) {
+/** 重なるページ。上の層は右から入り、右へのスワイプか「戻る」で出ていく。pressed が true を返した押し方は、中身へ渡さない */
+export function useStack(depth: number, onBack: () => void, pressed: (e: MouseEvent) => boolean) {
   const box = useRef<HTMLDivElement>(null), seen = useRef(depth), timer = useRef(0), busy = useRef(false);
   const set = (p: number, moving: boolean) => { const el = box.current!; el.classList.toggle('sliding', moving); el.style.setProperty('--p', String(p)); };
   const rest = () => { box.current!.classList.remove('sliding'); box.current!.classList.add('rest'); };
@@ -286,6 +286,6 @@ export function useStack(depth: number, onBack: () => void) {
     el.addEventListener('pointercancel', end, quiet);
     return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); };
   }, []);
-  const gestures = { onClickCapture: (e: MouseEvent) => { if (eat.current) { e.stopPropagation(); e.preventDefault(); } } };
+  const gestures = { onClickCapture: (e: MouseEvent) => { if (eat.current || pressed(e)) { e.stopPropagation(); e.preventDefault(); } } };
   return { box, back, gestures };
 }

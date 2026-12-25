@@ -4,6 +4,7 @@ import './styles/ui.css';
 import './styles/app.css';
 import { watchFit } from './lib/fit';
 import { applyAppearance } from './lib/theme';
+import { pressedTop, watchTop } from './lib/totop';
 import { fileClear } from './actions';
 import { CapturePage } from './pages/capture';
 import { EditPage } from './pages/edit';
@@ -53,7 +54,7 @@ const alive = (p: Page): boolean => (p.kind === 'person' ? state.people.has(p.id
 
 function Main() {
   const { pages, tab, capture } = state;
-  const { box, back, gestures } = useStack(pages.length, () => update({ pages: state.pages.slice(0, -1).filter(alive) }));
+  const { box, back, gestures } = useStack(pages.length, () => update({ pages: state.pages.slice(0, -1).filter(alive) }), pressedTop);
   const waiting = waitingCount(), page = (p: Page) => {
     if (p.kind === 'person') return <PersonPage id={p.id} cardId={p.cardId} back={back} />;
     if (p.kind === 'edit') return <EditPage cardId={p.cardId} back={back} />;
@@ -90,3 +91,4 @@ function Main() {
 applyAppearance(state.look);
 render(<App />, document.getElementById('root')!);
 watchFit();
+watchTop();

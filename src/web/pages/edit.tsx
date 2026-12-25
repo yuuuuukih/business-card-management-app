@@ -39,6 +39,7 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
   if (!card || !data) return null;
   const review = card.status === 'review', side = data[lang], alike = review && candidatesFor(card).length > 0;
   const nameless = !data.ja.name.trim() && !data.en.name.trim();
+  const turn = () => setFlipped((v) => !v);
   const set = (patch: Partial<CardData>) => setData({ ...data, ...patch });
   const setSide = (patch: Partial<Side>, which: 'ja' | 'en' = lang) => set({ [which]: { ...data[which], ...patch } });
   const doubts = doubtsOf(card.data), guesses = guessesOf(data), low = (key: FieldKey) => doubts.includes(key), hint = (key?: FieldKey) => (key === 'name' && review && nameless ? '　入れてください' : key && low(key) ? '　読み取りに自信がありません' : key && guesses.includes(key) ? '　推測したよみです' : '');
@@ -82,8 +83,8 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
     <>
       <div class={`ps ${scrolled ? 'scd' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 24)}>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
-          <CardTurn card={card} back={flipped} />
-          <div class="cap">{card.hasBack && <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /><span>{dayText(day || null)}</span></div>
+          <CardTurn card={card} back={flipped} onTurn={turn} />
+          <div class="cap">{card.hasBack && <button type="button" onClick={turn}>{flipped ? '表面を見る' : '裏面を見る'}</button>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /><span>{dayText(day || null)}</span></div>
         </div>
         <div class="pnl">
           {field('e-name', '氏名', data.ja.name, (name) => setSide({ name }, 'ja'), LIMITS.name, 'name')}

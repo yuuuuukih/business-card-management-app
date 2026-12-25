@@ -70,6 +70,7 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
   const card = cards.find((c) => c.id === chosen) ?? cards[0];
 
   const fix = (c: Card) => update({ pages: [...state.pages, { kind: 'edit', cardId: c.id }] });
+  const turn = () => setFlipped((v) => !v);
   const pick = (c: Card) => { setChosen(c.id); setLang('ja'); setFlipped(false); };
   const patchCard = (c: Card, patch: Parameters<typeof editCard>[1]) => attempt(() => editCard(c.id, patch));
   const patchPerson = (patch: Parameters<typeof editPerson>[1]) => attempt(() => editPerson(id, patch));
@@ -88,8 +89,8 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
     body = (
       <>
         <div class="hero" style={{ '--m': hueOf(card) } as CSSProperties}>
-          <CardTurn key={card.id} card={card} back={flipped} still={peek} />
-          <div class="cap">{card.hasBack ? <button type="button" onClick={() => setFlipped(!flipped)}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /></div>
+          <CardTurn key={card.id} card={card} back={flipped} still={peek} onTurn={turn} />
+          <div class="cap">{card.hasBack ? <button type="button" onClick={turn}>{flipped ? '表面を見る' : '裏面を見る'}</button> : <span>表面のみ</span>}<ToneButton card={card} side={flipped ? 'back' : 'front'} /></div>
         </div>
         {cards.length > 1 && (
           <div class="strip">

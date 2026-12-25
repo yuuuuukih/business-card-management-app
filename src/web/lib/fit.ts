@@ -5,9 +5,14 @@
 const SIDEWAYS = '(orientation:landscape) and (max-height:500px) and (pointer:coarse)';
 const root = document.documentElement;
 /** キーボードが出る欄にいるか */
-const typing = (): boolean => document.activeElement?.matches('input:not([type=range],[type=date],[type=file]),textarea') ?? false;
+export const typing = (): boolean => document.activeElement?.matches('input:not([type=range],[type=date],[type=file]),textarea') ?? false;
 const inset = (name: string): number => Math.round(parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0);
 const isHome = (): boolean => (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode:standalone)').matches;
+
+/** ページの普段の位置。iPhoneのホーム画面から開いたときだけ、1px下げておく（わけは totop.ts） */
+export const REST = (navigator as { standalone?: boolean }).standalone === true ? 1 : 0;
+/** 向きやキーボードの変化で、ページの位置が動きうる時刻まで。その間の動きは、指の操作と取り違えない */
+export const moving = { until: 0 };
 
 let turned = false, bar = 0, lift = 0;
 /** 画面の寸法の移り変わり。ずれたときに、設定から見られる。端末には保存しない */
@@ -15,19 +20,20 @@ const trail: string[] = [];
 export const shapes = (): readonly string[] => trail;
 
 function note(sideways: boolean): void {
-  const v = visualViewport, line = `${sideways ? '横' : '縦'} ${innerWidth}×${innerHeight}（${screen.width}×${screen.height}） 上${inset('--et')} 下${inset('--eb')} 左${inset('--el')} ずれ${Math.round(scrollY)}・${Math.round(v?.offsetTop ?? 0)}・${Math.round((v?.height ?? innerHeight) - innerHeight)} 補正${lift}${typing() ? ' 入力中' : ''}`;
+  const v = visualViewport, line = `${sideways ? '横' : '縦'} ${innerWidth}×${innerHeight}（${screen.width}×${screen.height}） 上${inset('--et')} 下${inset('--eb')} 左${inset('--el')} ずれ${Math.round(scrollY - REST)}・${Math.round(v?.offsetTop ?? 0)}・${Math.round((v?.height ?? innerHeight) - innerHeight)} 補正${lift}${typing() ? ' 入力中' : ''}`;
   if (trail.at(-1) === line) return;
   trail.push(line);
   if (trail.length > 9) trail.splice(1, 1); // 最初の1行は、開いたときの寸法として残す
 }
 
-const displaced = (): boolean => { const v = visualViewport; return scrollX !== 0 || scrollY !== 0 || (v !== null && Math.abs(v.scale - 1) < 0.01 && (v.offsetTop > 1 || v.offsetLeft > 1)); };
+const displaced = (): boolean => { const v = visualViewport; return scrollX !== 0 || Math.abs(scrollY - REST) >= 0.5 || (v !== null && Math.abs(v.scale - 1) < 0.01 && (v.offsetTop > 1 || v.offsetLeft > 1)); };
 
-/** ページそのものはスクロールしない作りなので、ずれていても指では戻せない。一瞬だけ動かして、正しい位置に合わせ直させる */
+/** ページそのものは指でスクロールできない作りなので、ずれていても指では戻せない。一瞬だけ動かして、正しい位置に合わせ直させる */
 function settle(): void {
   root.classList.add('nudge');
-  scrollTo(0, 1);
-  const back = () => { if (!root.classList.contains('nudge')) return; scrollTo(0, 0); root.classList.remove('nudge'); };
+  moving.until = Math.max(moving.until, performance.now() + 500);
+  scrollTo(0, REST + 1);
+  const back = () => { if (!root.classList.contains('nudge')) return; scrollTo(0, REST); root.classList.remove('nudge'); };
   requestAnimationFrame(back);
   setTimeout(back, 150); // 画面の更新が滞っていても、1pxずれたまま残さない
 }
@@ -57,11 +63,12 @@ function fit(step: number): void {
 export function watchFit(): void {
   let timers: number[] = [];
   // 回る動きの途中では寸法が定まらないので、間を置いて確かめる
-  const later = () => { timers.forEach(clearTimeout); timers = [60, 400, 1000].map((ms, i) => window.setTimeout(() => fit(i), ms)); };
+  const later = () => { moving.until = performance.now() + 1300; timers.forEach(clearTimeout); timers = [60, 400, 1000].map((ms, i) => window.setTimeout(() => fit(i), ms)); };
   matchMedia(SIDEWAYS).addEventListener('change', () => { turned = true; later(); });
   for (const name of ['resize', 'pageshow', 'focusout'] as const) addEventListener(name, later);
   visualViewport?.addEventListener('resize', later);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') later(); });
+  if (REST) { root.classList.add('low'); scrollTo(0, REST); }
   fit(0);
   later();
 }

@@ -122,6 +122,187 @@ test('名刺は、どちら向きにも180度回って裏返る。画像は先�
   expect(await facing(page, 1)).toBe(-1);
 });
 
+test('名刺の画像を押しても裏返る。名刺の外や、表だけの名刺では何も起きない', async ({ page }) => {
+  await openPerson(page, '髙橋 健太郎');
+  const top = page.locator('.layer[data-at=top]'), card = top.locator('.big'), button = (name: string) => top.getByRole('button', { name });
+  for (const [to, label] of [[-1, '表面を見る'], [1, '裏面を見る']] as const) {
+    await card.tap();
+    await expect(button(label)).toBeVisible();
+    await finish(page);
+    expect(await facing(page)).toBe(to);
+  }
+  // 回っている途中、名刺が真横に近いときに押しても、その向きから戻る
+  await card.tap();
+  const on = await facing(page, 0.42);
+  await card.tap();
+  await expect(button('裏面を見る')).toBeVisible();
+  expect(Math.abs((await facing(page, 0))! - on!)).toBeLessThan(0.05);
+  await finish(page);
+  expect(await facing(page)).toBe(1);
+  // 指を右へ滑らせて戻るときは、裏返さない
+  const b = (await card.boundingBox())!;
+  await page.mouse.move(b.x + 40, b.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 70, b.y + 62, { steps: 4 });
+  await page.waitForTimeout(140);
+  await page.mouse.up();
+  await settled(page);
+  await expect(button('裏面を見る')).toBeVisible();
+  // 情報を直す画面でも同じ
+  await page.getByRole('button', { name: 'その他の操作' }).tap();
+  await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+  await settled(page);
+  await card.tap();
+  await expect(button('表面を見る')).toBeVisible();
+  await finish(page);
+  await page.getByRole('button', { name: '戻る', exact: true }).tap();
+  await settled(page);
+  await page.getByRole('button', { name: '一覧へ戻る' }).tap();
+  await settled(page);
+  // 表だけの名刺
+  await openPerson(page, '山口');
+  await expect(top.getByText('表面のみ')).toBeVisible();
+  await card.tap();
+  expect(await top.locator('.flip').getAttribute('class')).not.toMatch(/two|over/);
+});
+test('縦長の名刺は、名刺の上を押したときだけ裏返る', async ({ page }) => {
+  await page.route(/takahashi-2-(?!back)/, async (r) => r.fulfill({ contentType: 'image/jpeg', body: readFileSync('src/demo/cards/yamaguchi.jpg') }));
+  await openPerson(page, '髙橋 健太郎');
+  const top = page.locator('.layer[data-at=top]'), box = top.locator('.big');
+  await expect(top.locator('.omote .card.tate')).toHaveCount(1);
+  const b = (await box.boundingBox())!;
+  await page.touchscreen.tap(b.x + 20, b.y + b.height / 2);
+  await expect(top.getByRole('button', { name: '裏面を見る' })).toBeVisible();
+  await page.touchscreen.tap(b.x + b.width / 2 + 30, b.y + b.height / 2);
+  await expect(top.getByRole('button', { name: '表面を見る' })).toBeVisible();
+});
+
+test.describe('画面の上を押すと、一番上まで戻る', () => {
+  const list = (page: Page) => page.locator('.layer > main'), sheet = (page: Page) => page.locator('.layer[data-at=top] > .ps');
+  const at = (el: ReturnType<Page['locator']>) => el.evaluate((e) => Math.round(e.scrollTop));
+  /** 下へ送り、上の帯が薄く隠れるまで待つ */
+  const down = async (el: ReturnType<Page['locator']>, y = 500) => { await el.evaluate((e, v) => { e.scrollTop = v; }, y); await el.page().waitForTimeout(300); expect(await at(el)).toBeGreaterThan(Math.min(y, 100) - 1); return at(el); };
+  /** 動いていないことを、動くなら動き終わる長さだけ待って確かめる */
+  const still = async (el: ReturnType<Page['locator']>, y: number) => { await el.page().waitForTimeout(700); expect(await at(el)).toBe(y); };
+
+  test('時計のすぐ下の帯を押すと戻る。中身がはっきり見えている所と、上のボタンや検索は、そのまま使える', async ({ page }) => {
+    const main = list(page);
+    await down(main);
+    await page.touchscreen.tap(150, 20);
+    await expect.poll(() => at(main)).toBe(0);
+    await expect(page.locator('.stack > .layer')).toHaveCount(1); // 下にあった行は開かない
+    await page.touchscreen.tap(150, 20);
+    await still(main, 0);
+    // 帯の下の行は、いつもどおり開く
+    const row = rows(page).nth(6), edge = () => row.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    // 行の高さは見えてから定まり、検索バーは0.46秒かけて右へ縮む。どちらも落ち着くまで合わせ直す
+    await expect.poll(async () => { await row.evaluate((e) => { e.closest('main')!.scrollTop += e.getBoundingClientRect().top - 46; }); await settled(page); return Math.abs((await edge()) - 46); }).toBeLessThan(2);
+    const y = await at(main);
+    await page.touchscreen.tap(150, 54); // 帯のすぐ下
+    await expect(page.locator('.stack > .layer')).toHaveCount(2);
+    await settled(page);
+    // 人のページ
+    const ps = sheet(page);
+    await down(ps, 300);
+    await page.touchscreen.tap(200, 20);
+    await expect.poll(() => at(ps)).toBe(0);
+    expect(await at(main)).toBe(y); // 重なりの下にある一覧は動かない
+    await down(ps, 300);
+    await page.getByRole('button', { name: '一覧へ戻る' }).tap();
+    await expect(page.locator('.stack > .layer')).toHaveCount(1);
+    await settled(page);
+    await down(main);
+    await page.locator('.srch').tap();
+    await expect(page.getByRole('searchbox', { name: '検索' })).toBeFocused();
+    expect(await at(main)).toBeGreaterThan(24);
+  });
+
+  test('ブラウザーのタブでは、ページそのものは動かない', async ({ page }) => {
+    expect(await page.evaluate(() => { scrollTo(0, 5); return [scrollY, document.scrollingElement!.scrollHeight - innerHeight]; })).toEqual([0, 0]);
+  });
+
+  test.describe('ホーム画面から開いたとき', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+      await page.reload();
+      await page.getByRole('button', { name: '触ってみる' }).tap();
+      await expect(page.locator('.sheet')).toHaveCount(0);
+      await ready(page);
+    });
+    const page1 = (page: Page) => page.evaluate(() => scrollY);
+    /** 開いた直後や、向きとキーボードが変わった直後の、位置を合わせる時間が過ぎるのを待つ */
+    const ready = async (page: Page) => { await page.waitForTimeout(1500); await expect.poll(() => page1(page)).toBe(1); };
+    /** iPhoneが、時計の並びを押されたときにすること */
+    const clock = (page: Page) => page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
+
+    test('時計の並びを押すと、いちばん手前の枠が一番上へ戻る。何度でも使える', async ({ page }) => {
+      const main = list(page), app = () => page.locator('#app').evaluate((e) => { const b = e.getBoundingClientRect(); return [b.top, innerHeight - b.bottom]; });
+      expect(await app()).toEqual([0, 0]); // 1px下げても、見た目の位置は変わらない
+      for (let i = 0; i < 2; i++) {
+        await down(main);
+        await clock(page);
+        await expect.poll(() => at(main)).toBe(0);
+        await expect.poll(() => page1(page)).toBe(1);
+      }
+      const y = await down(main, 300);
+      await rows(page).nth(8).evaluate((e: HTMLElement) => e.click());
+      await settled(page);
+      const ps = sheet(page);
+      await down(ps, 300);
+      await clock(page);
+      await expect.poll(() => at(ps)).toBe(0);
+      expect(await at(main)).toBe(y);
+      // シートが出ていれば、シートの中身
+      const x = await down(ps, 300);
+      await ps.getByRole('button', { name: /^業種/ }).evaluate((e: HTMLElement) => e.click());
+      await settled(page);
+      const sc = page.locator('.sheet .sc');
+      await down(sc, 200);
+      await clock(page);
+      await expect.poll(() => at(sc)).toBe(0);
+      expect(await at(ps)).toBe(x);
+      await expect.poll(app).toEqual([0, 0]);
+    });
+
+    test('指やキーボード、向きの変化でページが動いても、押されたとは取り違えない', async ({ page }) => {
+      const main = list(page), y = await down(main), jump = () => page.evaluate(() => scrollTo(0, 0));
+      const finger = (type: string, n: number) => page.evaluate(([t, c]) => { window.dispatchEvent(Object.assign(new Event(t as string), { touches: Array(c as number).fill(0) })); }, [type, n]);
+      await finger('touchstart', 1);
+      await jump();
+      await still(main, y);
+      expect(await page1(page)).toBe(0); // 触れているあいだは、位置も戻さない
+      await finger('touchend', 0);
+      await expect.poll(() => page1(page)).toBe(1);
+      expect(await at(main)).toBe(y);
+      // メニューが出ているあいだ
+      await down(main, 120);
+      await page.locator('.pills button').first().evaluate((e: HTMLElement) => e.click());
+      await clock(page);
+      await still(main, 120);
+      await page.locator('.dim').tap({ position: { x: 20, y: 600 } });
+      await expect(page.locator('.menu')).toHaveCount(0);
+      // 文字を打っているあいだと、キーボードが閉じた直後
+      await rows(page).nth(2).evaluate((e: HTMLElement) => e.click());
+      await settled(page);
+      const ps = sheet(page), memo = page.getByRole('textbox', { name: 'メモ' });
+      await memo.focus();
+      await settled(page); // 欄が見える所まで動き終わるのを待つ
+      const z = await down(ps, 300);
+      await jump();
+      await still(ps, z);
+      await memo.blur();
+      await expect.poll(() => page1(page), { timeout: 2500 }).toBe(1);
+      expect(await at(ps)).toBe(z);
+      // 横にして戻す
+      await page.setViewportSize({ width: 852, height: 393 });
+      await page.waitForTimeout(100);
+      await page.setViewportSize({ width: 393, height: 660 });
+      await ready(page);
+      expect(await at(ps)).toBeGreaterThan(200);
+    });
+  });
+});
+
 test('撮って切り抜くところまでは本物。読み取りの手前で、デモでは使えないと知らせる', async ({ page, site }) => {
   const count = await page.locator('.cnt span').innerText(), before = site.seen.length;
   await page.getByRole('button', { name: '名刺を撮影' }).tap();

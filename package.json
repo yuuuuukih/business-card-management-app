@@ -2,6 +2,7 @@
   "name": "business-card-management-app",
   "version": "1.7.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.12"

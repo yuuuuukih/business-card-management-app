@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { readCode } from '../apple';
 import { serveDemo } from '../static';
-import { audit, CAMERA, expect, plain, settled, type Page } from './fixtures';
+import { audit, CAMERA, expect, plain, settled, unfit, type Page } from './fixtures';
 
 const test = plain.extend<{ site: Awaited<ReturnType<typeof serveDemo>>; tour: boolean }>({
   tour: [true, { option: true }],
@@ -165,6 +165,27 @@ test('名刺の画像を押しても裏返る。名刺の外や、表だけの�
   await expect(top.getByText('表面のみ')).toBeVisible();
   await card.tap();
   expect(await top.locator('.flip').getAttribute('class')).not.toMatch(/two|over/);
+});
+for (const [shape, tall] of [['横長', false], ['縦長', true]] as const) test(`名刺の画像は、裏のある名刺でも、名刺いっぱいに出る（${shape}）`, async ({ page }) => {
+  if (tall) await page.route(/takahashi-2-/, async (r) => r.fulfill({ contentType: 'image/jpeg', body: readFileSync('src/demo/cards/yamaguchi.jpg') }));
+  const top = page.locator('.layer[data-at=top]'), images = top.locator('.flip .card > img');
+  await openPerson(page, '髙橋 健太郎');
+  for (const width of [402, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(images).toHaveCount(2);
+    await expect(top.locator('.flip .card.tate')).toHaveCount(tall ? 2 : 0);
+    // 外枠だけでなく、画像そのものの大きさを見る
+    expect(await images.evaluateAll((n) => Math.min(...n.map((i) => (i as HTMLElement).offsetWidth / (i.closest('.big') as HTMLElement).offsetWidth)))).toBeGreaterThan(tall ? 0.43 : 0.99);
+    expect(await unfit(page)).toEqual([]);
+  }
+  await page.getByRole('button', { name: '裏面を見る' }).tap();
+  await finish(page);
+  expect(await unfit(page)).toEqual([]);
+  await page.getByRole('button', { name: 'その他の操作' }).tap();
+  await page.getByRole('menuitem', { name: '名刺の情報を直す' }).tap();
+  await settled(page);
+  await expect(images).toHaveCount(2);
+  expect(await unfit(page)).toEqual([]);
 });
 test('縦長の名刺は、名刺の上を押したときだけ裏返る', async ({ page }) => {
   await page.route(/takahashi-2-(?!back)/, async (r) => r.fulfill({ contentType: 'image/jpeg', body: readFileSync('src/demo/cards/yamaguchi.jpg') }));

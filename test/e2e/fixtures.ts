@@ -70,7 +70,12 @@ export async function register(dev: Dev, ids: string[]): Promise<void> {
   }
 }
 
-/** 見えているボタンと入力欄が、すべてその位置で押せて、画面の幅からはみ出していないこと */
+/** 名刺からはみ出したり、縮んだりしている画像。外枠の大きさだけを見ていて、中の画像が縮んだのを見逃したことがある（2.4.1） */
+export const unfit = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('.card > img')].filter((i) => i.parentElement!.offsetWidth).flatMap((i) => {
+  const c = i.parentElement!, size = [i.offsetWidth, i.offsetHeight, c.clientWidth, c.clientHeight];
+  return Math.abs(size[0]! - size[2]!) > 1 || Math.abs(size[1]! - size[3]!) > 1 ? [`画像${size[0]}×${size[1]} 名刺${size[2]}×${size[3]}`] : [];
+}));
+/** 見えているボタンと入力欄が、すべてその位置で押せて、画面の幅からはみ出していないこと。名刺の画像が、名刺いっぱいに出ていること */
 export async function audit(page: Page, scope: string): Promise<void> {
   await page.locator('.toast').waitFor({ state: 'hidden', timeout: 9000 });
   const bad = await page.evaluate(async (root) => {
@@ -89,6 +94,7 @@ export async function audit(page: Page, scope: string): Promise<void> {
     return out;
   }, scope);
   expect(bad).toEqual([]);
+  expect(await unfit(page)).toEqual([]);
 }
 export const settled = (page: Page) => page.waitForTimeout(520);
 /** 値が変わらなくなるまで待って返す。遅い機械では、動きが終わる時刻が読めない */

@@ -286,7 +286,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       {state.prefs.mode === 'old' && <div class="bar w"><button type="button" class="when gl" onClick={() => setDating(true)}><Icon name="cal" /><span>{t('もらった日: ', 'Received: ')}{state.pastDay ? dayText(state.pastDay) : t('空欄', 'Blank')}</span><Icon name="down" /></button></div>}
       <div class="msg">
         {front && !back && <button type="button" class="got gl" disabled={busy} onClick={() => adjust('front', front)}><img src={seen(front)} alt={t('切り抜いた名刺', 'Cropped card')} /><span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span></button>}
-        {back && <div class="got two gl">
+        {back && <div class="got cuts gl">
           {([['front', front, t('表面', 'Front'), t('表面の切り抜きを直す', 'Adjust front crop')], ['back', back, t('裏面', 'Back'), t('裏面の切り抜きを直す', 'Adjust back crop')]] as const).map(([at, shot, name, label]) => shot && <button type="button" key={at} aria-label={label} disabled={busy} onClick={() => adjust(at, shot)}><img src={seen(shot)} alt="" /><small>{name}</small></button>)}
           <span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span>
         </div>}

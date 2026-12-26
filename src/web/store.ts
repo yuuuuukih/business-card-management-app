@@ -70,6 +70,8 @@ export const state = {
   /** 次に重ねるページを、滑り込ませずに出す */
   instant: false,
   capture: false,
+  /** 過去分として撮る名刺に付ける、もらった日。空なら空欄。端末には保存しない */
+  pastDay: '',
   query: '',
   filter: { industry: '', occupation: '', seniority: '', tags: [] } as { industry: Industry | ''; occupation: Occupation | ''; seniority: Seniority | ''; tags: string[] },
   /** 開閉の状態。会社名を含むので、端末には保存しない */

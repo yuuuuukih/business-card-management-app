@@ -10,6 +10,7 @@ import { companyOf, dayText, roleOf, titleOf } from '../lib/listing';
 import { flushMemo, memoOf, watchMemo, writeMemo } from '../memo';
 import { attempt, cardsOf, editCard, editPerson, state, update } from '../store';
 import { CardFace, CardTurn, hueOf, ToneButton } from '../ui/cards';
+import { DaySheet } from '../ui/day';
 import { Icon, type IconName } from '../ui/icon';
 import { Chips, copy, Heading, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 import { PersonActions } from '../ui/person-menu';
@@ -43,17 +44,6 @@ function Memo({ person }: { person: Person }) {
       <p class="saved" role="status">{memoOf(id)?.note ?? (written ? t('保存しました', 'Saved') : '')}</p>
     </>
   );
-}
-
-/** もらった日。年や月を回す途中でも値が届くので、欄の見た目は手元で持ち、最後の値を保存する */
-function ReceivedOn({ card }: { card: Card }) {
-  const [day, setDay] = useState(card.receivedOn ?? ''), want = useRef(day);
-  const change = async (v: string) => {
-    want.current = v;
-    setDay(v);
-    if (!(await attempt(() => editCard(card.id, () => (want.current === v ? { receivedOn: v || null } : null)))) && want.current === v) setDay(state.cards.get(card.id)?.receivedOn ?? '');
-  };
-  return <div class="pnl"><label class="f" for="received"><span>{t('日付', 'Date')}</span><input id="received" type="date" max="2100-12-31" value={day} onChange={(e) => void change(e.currentTarget.value)} /></label></div>;
 }
 
 /** peek は、一覧の長押しで出す小さなウィンドウの中。見せるだけで、見たことにもしない */
@@ -135,10 +125,7 @@ export function PersonPage({ id, cardId, back, peek = false }: { id: string; car
             </ul>
           </>
         )}
-        <Sheet open={sheet === 'date'} onClose={() => setSheet(null)} title={t('もらった日', 'Received')}>
-          <ReceivedOn key={card.id} card={card} />
-          <div class="act2"><button type="button" class="btn" onClick={() => { void patchCard(card, () => ({ receivedOn: null })); setSheet(null); }}>{t('不明にする', 'Set to Unknown')}</button></div>
-        </Sheet>
+        <DaySheet card={card} open={sheet === 'date'} onClose={() => setSheet(null)} />
         <Sheet open={sheet === 'tags'} onClose={() => setSheet(null)} title={t('タグ', 'Tags')} tall>
           <TagPicker key={id} make hint={t('いくつでも選べます', 'Choose as many as you like')} value={person.tags} onChange={async (tags) => (await patchPerson({ tags })) !== null} />
         </Sheet>

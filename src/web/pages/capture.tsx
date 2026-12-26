@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Quad } from '../lib/crop';
 import { cropper, type Cut } from '../lib/cropper';
 import type { Gains } from '../lib/tone';
-import { today } from '../lib/listing';
+import { dayText, today } from '../lib/listing';
 import { sendUpload, setPrefs, state, toast, type Upload } from '../store';
+import { PastDay } from '../ui/day';
 import { DemoStop } from '../ui/demo';
 import { Icon } from '../ui/icon';
 import { Lens, type Grip } from '../ui/lens';
@@ -147,12 +148,12 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
     release(back);
     hang({ back: again });
   };
-  const [shown, setShown] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(null), [dating, setDating] = useState(false);
   /** 持っている名刺を送る。裏はなくてもよい */
   const send = (words: string) => {
     const { front: a, back: b } = held.current;
     if (!a) return;
-    const upload: Upload = { id: crypto.randomUUID(), receivedOn: state.prefs.mode === 'now' ? today() : null, images: [a.cut.full, a.cut.thumb, ...(b ? [b.cut.full, b.cut.thumb] : [])], toned: state.prefs.tone && Boolean(a.look || b?.look), preview: a.url, failed: false };
+    const upload: Upload = { id: crypto.randomUUID(), receivedOn: state.prefs.mode === 'now' ? today() : state.pastDay || null, images: [a.cut.full, a.cut.thumb, ...(b ? [b.cut.full, b.cut.thumb] : [])], toned: state.prefs.tone && Boolean(a.look || b?.look), preview: a.url, failed: false };
     a.photo.close();
     if (a.look) URL.revokeObjectURL(a.look);
     drop(b);
@@ -282,6 +283,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
         <Segments items={named([['now', '今日もらった', 'Today'], ['old', '過去分', 'Earlier']])} value={state.prefs.mode} onChange={(mode) => setPrefs({ mode })} label={t('撮影モード', 'Scan mode')} />
         {lamp && <RoundButton icon={lit ? 'bolt' : 'boltoff'} label={t('フラッシュ', 'Flash')} on={lit} onClick={() => void shine(!lit)} />}
       </div>
+      {state.prefs.mode === 'old' && <div class="bar w"><button type="button" class="when gl" onClick={() => setDating(true)}><Icon name="cal" /><span>{t('もらった日: ', 'Received: ')}{state.pastDay ? dayText(state.pastDay) : t('空欄', 'Blank')}</span><Icon name="down" /></button></div>}
       <div class="msg">
         {front && !back && <button type="button" class="got gl" disabled={busy} onClick={() => adjust('front', front)}><img src={seen(front)} alt={t('切り抜いた名刺', 'Cropped card')} /><span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span></button>}
         {back && <div class="got two gl">
@@ -289,7 +291,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
           <span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span>
         </div>}
         {(front?.look || back?.look) && <TonePick />}
-        <p class="gl" role="status">{busy ? t('切り抜いています', 'Cropping…') : camera === 'denied' && !front ? t('カメラを使えません。写真から読み込んでください', 'Camera unavailable. Import a photo instead') : camera === 'starting' ? t('カメラを準備しています', 'Starting the camera…') : both ? camera === 'on' && !left ? t('「登録」を押すか、次の名刺を撮ってください', 'Tap “Save” or scan the next card') : t('「登録」を押してください', 'Tap “Save”') : front ? t('裏面を撮るか、「裏はなし」を押してください', 'Scan the back, or tap “No Back”') : back ? t('表面を撮ってください', 'Scan the front') : left ? t(`残り${left}枚`, `${left} left`) : state.prefs.mode === 'now' ? lit ? t('光が映り込むときは、少し傾けて撮影', 'If you see glare, tilt the phone a little') : t('枠が名刺に合ったら撮影', 'Shoot when the frame fits the card') : t('もらった日は空欄で登録します', 'The received date will be left blank')}</p>
+        <p class="gl" role="status">{busy ? t('切り抜いています', 'Cropping…') : camera === 'denied' && !front ? t('カメラを使えません。写真から読み込んでください', 'Camera unavailable. Import a photo instead') : camera === 'starting' ? t('カメラを準備しています', 'Starting the camera…') : both ? camera === 'on' && !left ? t('「登録」を押すか、次の名刺を撮ってください', 'Tap “Save” or scan the next card') : t('「登録」を押してください', 'Tap “Save”') : front ? t('裏面を撮るか、「裏はなし」を押してください', 'Scan the back, or tap “No Back”') : back ? t('表面を撮ってください', 'Scan the front') : left ? t(`残り${left}枚`, `${left} left`) : lit ? t('光が映り込むときは、少し傾けて撮影', 'If you see glare, tilt the phone a little') : t('枠が名刺に合ったら撮影', 'Shoot when the frame fits the card')}</p>
       </div>
       <div class="bar b">
         <RoundButton icon="img" label={t('写真から読み込む', 'Import from photos')} onClick={() => picker.current?.click()} />
@@ -298,6 +300,7 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       </div>
       <input ref={picker} type="file" accept="image/*" multiple hidden aria-label={t('写真を選ぶ', 'Choose photos')} onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; onFiles(files); }} />
     </div>
+    <PastDay open={dating} onClose={() => setDating(false)} held={front !== null || back !== null} />
     {__DEMO__ && <DemoStop url={shown} onMore={goOn} onClose={() => { photos.current = []; goOn(); onClose(); }} />}
     {editing && <Editor {...editing} gains={gainsFor(editing.side)} found={editing.from !== null} importing={importing.current && editing.side === 'front' && !editing.from} busy={busy} onKeep={keepEdit} onDiscard={discardEdit} onDone={finishEdit} />}
     </>

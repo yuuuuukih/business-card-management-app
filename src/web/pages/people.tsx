@@ -5,6 +5,7 @@ import { GROUPS, ORDERS, setPrefs, state, update, type Group } from '../store';
 import { PersonRow } from '../ui/cards';
 import { DemoMark } from '../ui/demo';
 import { Icon } from '../ui/icon';
+import { JumpBar } from '../ui/jump';
 import { PeekHost } from '../ui/peek';
 import { tagNames, TagPicker } from '../ui/tags';
 import { Chips, Fold, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
@@ -45,13 +46,27 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
   };
   useEffect(look);
 
-  const { sections, people, companies } = buildListing(group);
+  const { sections, people, companies, marks } = buildListing(group), jumps = useRef(0), index = !query && marks.length > 0;
   const isOpen = (key: string, fallback: boolean) => query !== '' || (state.open[key] ?? fallback);
   const toggle = (key: string, fallback: boolean) => update({ open: { ...state.open, [key]: !isOpen(key, fallback) } });
   const start = prefs.opened[group], someOpen = sections.some((s) => isOpen(s.key, start));
   const setAll = (value: boolean) => { update({ open: { ...state.open, ...Object.fromEntries(sections.map((s) => [s.key, value])) } }); setPrefs({ opened: { ...prefs.opened, [group]: value } }); };
   /** 途中で並べ替えたときは、一覧の先頭を見せる */
   const change = (fn: () => void) => { const el = main.current!, y = el.scrollTop; fn(); requestAnimationFrame(() => { el.scrollTop = Math.min(y, Math.max(0, tally.current!.offsetTop - 62)); }); };
+  /** 流れている途中のスクロールを止める。止めないと、iPhoneは飛んだ先からまた流していく */
+  const halt = () => { const el = main.current!; el.dataset['still'] = ''; void el.offsetWidth; requestAnimationFrame(() => { delete el.dataset['still']; }); };
+  /** 索引で選んだ所を、右上の丸いボタンのすぐ下に出す。画面の外にある行の高さは見積もりなので、描かれるのを待って合わせ直す */
+  const jump = (at: number) => {
+    const el = main.current!, mine = ++jumps.current, inset = parseFloat(getComputedStyle(el).getPropertyValue('--st')) || 0;
+    const aim = (left: number) => {
+      const to = el.querySelector(group === 'none' ? `#list li:nth-child(${at + 1})` : `#list > :nth-child(${at + 1})`);
+      if (!to || mine !== jumps.current) return;
+      const gap = to.getBoundingClientRect().top - el.getBoundingClientRect().top - inset - 68;
+      if (Math.abs(gap) > 1) el.scrollTop += gap;
+      if (left) requestAnimationFrame(() => aim(left - 1));
+    };
+    aim(4);
+  };
   const setGroup = (g: Group) => change(() => setPrefs({ group: g }));
   const setOrder = (o: (typeof ORDERS)[number][0]) => change(() => setPrefs({ order: { ...prefs.order, [group]: o } }));
 
@@ -68,7 +83,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
 
   return (
     <>
-      <main ref={main} onScroll={look} class={place.scrolled ? 'scd' : ''}>
+      <main ref={main} onScroll={look} class={`${place.scrolled ? 'scd' : ''} ${index ? 'ix' : ''}`}>
         <div class="h"><h1>{t('名刺', 'Cards')}</h1>{__DEMO__ && <DemoMark />}</div>
         <div ref={mark} />
         <label class={`find srch ${place.stuck ? 'stuck gl' : ''} ${small ? 'min' : ''} ${place.hidden ? 'far' : ''}`} for="q">
@@ -94,6 +109,7 @@ export function PeoplePage({ onSettings }: { onSettings: () => void }) {
           ) : group === 'none' ? <div class="acc flat op">{list(sections[0]!.rows)}</div> : sections.map(section)}
         </div>
       </main>
+      {index && <JumpBar marks={marks} onStart={halt} onJump={jump} />}
       <PeekHost list={main} />
       <div class="top">
         <div class={`r ${place.hidden ? 'vb' : ''}`}>

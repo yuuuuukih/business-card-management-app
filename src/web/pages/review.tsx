@@ -8,6 +8,7 @@ import { api, readError } from '../lib/api';
 import { companyOf, currentCards, dayText, nameOf, titleOf } from '../lib/listing';
 import { attempt, openCards, put, sendUpload, state, toast, update } from '../store';
 import { CardFace } from '../ui/cards';
+import { DayButton } from '../ui/day';
 import { Heading, Segments } from '../ui/parts';
 import { count, named, t } from '../lib/lang';
 import { fieldNames } from '../lib/words';
@@ -41,8 +42,8 @@ function Case({ card, candidates }: { card: Card; candidates: Candidate[] }) {
         </>
       )}
       <div class="pair">
-        <div>{known && <CardFace card={known} />}<p><b>{t('登録済み', 'Saved')}</b>{dayText(known?.receivedOn ?? null)}</p></div>
-        <div><CardFace card={card} /><p><b>{t('新しく撮影', 'New scan')}</b>{dayText(card.receivedOn)}</p></div>
+        <div>{known && <CardFace card={known} />}<p><b>{t('登録済み', 'Saved')}</b>{!known && dayText(null)}</p>{known && <DayButton key={known.id} card={known} disabled={busy} />}</div>
+        <div><CardFace card={card} /><p><b>{t('新しく撮影', 'New scan')}</b></p><DayButton card={card} disabled={busy} /></div>
       </div>
       <div class="why">{named([['name', '氏名', 'name'], ['email', 'メール', 'email'], ['phone', '電話', 'phone'], ['company', '会社', 'company']]).filter(([k]) => evidence[k] !== 'none').map(([k, text]) => <span key={k} class={evidence[k] === 'same' ? '' : 'no'}>{text}</span>)}</div>
       {!dated && (

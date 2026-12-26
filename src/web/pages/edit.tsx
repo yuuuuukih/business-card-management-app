@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { dayText } from '../lib/listing';
 import { attempt, put, state, toast, update } from '../store';
 import { CardTurn, hueOf, ToneButton } from '../ui/cards';
+import { DayPick } from '../ui/day';
 import { Icon } from '../ui/icon';
 import { Chips, Confirm, Heading, leave, Menu, RoundButton, Segments, Sheet } from '../ui/parts';
 import { Kinds, TagPicker, Tags } from '../ui/tags';
@@ -117,6 +118,7 @@ export function EditPage({ cardId, back }: { cardId: string; back: () => void })
         </div>
         <Heading>{t('もらった日', 'Received')}</Heading>
         <div class="pnl"><label class="f" for="e-day"><span>{t('空欄のままでも登録できます', 'You can leave this blank')}</span><input id="e-day" type="date" value={day} onChange={(e) => setDay(e.currentTarget.value)} /></label></div>
+        <DayPick value={day} onPick={setDay} />
         {review && <Tags ids={state.tagging.get(cardId) ?? []} onEdit={() => setSheet('tags')} />}
         <Heading>{t('分類', 'Category')}</Heading>
         {review && <p class="sec-t">{t('名刺の内容から、自動で選びました。', 'Chosen automatically from the card.')}</p>}

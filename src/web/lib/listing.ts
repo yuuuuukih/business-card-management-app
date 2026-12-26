@@ -2,6 +2,7 @@
 import type { Card, Person } from '../../shared/model';
 import { compareReading, fold, kanaToRomaji, shortCompany } from '../../shared/text';
 import { cardsOf, state, type Group, type Order } from '../store';
+import type { Mark } from '../ui/jump';
 import { t } from './lang';
 import { word } from './words';
 
@@ -34,6 +35,13 @@ export const today = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+
+/** 最近付けた、もらった日。同じ日にもらった名刺へ続けて付けられるように、名刺を直した順に4つまで出す。今日と、except は除く */
+export function recentDays(except: string): string[] {
+  const days = new Set([state.pastDay, ...[...state.cards.values()].sort((a, b) => b.updatedAt - a.updatedAt || b.capturedAt - a.capturedAt).map((c) => c.receivedOn ?? '')]);
+  for (const d of ['', today(), except]) days.delete(d);
+  return [...days].slice(0, 4);
+}
 
 /** 今の所属。すべて過去なら、一番新しいもの */
 export function currentCards(personId: string): Card[] {
@@ -112,8 +120,8 @@ const ORDER: Record<Order, (a: Row, b: Row) => number> = {
 
 const ROWS = 'あかさたなはまやらわ';
 /** よみの行。先頭の仮名で表す。英字は A、どちらでもなければ空 */
-function rowOf(person: Person): string {
-  const first = reading(person).normalize('NFD')[0] ?? '';
+function rowOf(yomi: string): string {
+  const first = yomi.normalize('NFD')[0] ?? '';
   if (/[a-z0-9]/.test(first)) return 'A';
   if (first < 'あ' || first > 'ん') return '';
   let row = 'あ';
@@ -133,6 +141,16 @@ export interface Listing {
   sections: Section[];
   people: number;
   companies: number | null;
+  /** 右端の索引。よみの順に並んでいるときだけ */
+  marks: Mark[];
+}
+
+/** よみの順に並んだものから、索引を作る。仮名の行は、押す場所が変わらないよう、誰もいなくても出す */
+function marksOf(rows: string[]): Mark[] {
+  const at = new Map<string, number>(), text = (row: string) => (row === '' ? '#' : row === 'A' ? 'A–Z' : t(row, kanaToRomaji(row).replace(/^./, (c) => c.toUpperCase())));
+  rows.forEach((row, i) => { if (!at.has(row)) at.set(row, i); });
+  // 行が少なければ、なぞるより送るほうが早い
+  return at.size < 4 ? [] : [...new Set([...ROWS, ...at.keys()])].map((row) => ({ text: text(row), at: at.get(row) ?? null }));
 }
 
 export function buildListing(group: Group): Listing {
@@ -147,12 +165,17 @@ export function buildListing(group: Group): Listing {
   const rows: Row[] = matched.flatMap(({ person, hit }) => { const now = currentCards(person.id); return (byCompany ? now : now.slice(0, 1)).map((card) => ({ person, card, hit })).concat(now.length ? [] : [{ person, card: null as never, hit }]); });
   rows.sort(ORDER[state.prefs.order[group]]);
 
-  let sections: Section[];
-  if (group === 'none') sections = [{ key: 'none', title: '', rows }];
+  let sections: Section[], marks: Mark[] = [];
+  if (group === 'none') {
+    sections = [{ key: 'none', title: '', rows }];
+    if (state.prefs.order.none === 'name') marks = marksOf(rows.map((r) => rowOf(reading(r.person))));
+  }
   else if (group === 'm') {
     sections = [...gather(rows, (r) => newest(r.person).slice(0, 7))].sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => ({ key: `m|${k}`, title: monthText(k), rows: v }));
-  } else if (group === 'row') sections = [...gather(rows, (r) => rowOf(r.person))].sort((a, b) => rowOrder(a[0]) - rowOrder(b[0])).map(([k, v]) => ({ key: `row|${k}`, title: rowText(k), rows: v }));
-  else {
+  } else if (group === 'row') {
+    sections = [...gather(rows, (r) => rowOf(reading(r.person)))].sort((a, b) => rowOrder(a[0]) - rowOrder(b[0])).map(([k, v]) => ({ key: `row|${k}`, title: rowText(k), rows: v }));
+    marks = marksOf(sections.map((s) => s.key.slice(4)));
+  } else {
     const yomi = (r: Row) => fold(r.card?.data.companyKana || shortCompany(r.card ? companyOf(r.card) : ''));
     // 字体や「株式会社」の位置が違っても、同じ会社としてまとめる
     sections = [...gather(rows, (r) => (r.card ? fold(shortCompany(companyOf(r.card))) : ''))]
@@ -162,6 +185,7 @@ export function buildListing(group: Group): Listing {
         if (group === 'dep') section.children = [...gather(v, (r) => (r.card ? (departmentOf(r.card)[0] ?? '') : ''))].sort((a, b) => Number(!a[0]) - Number(!b[0]) || compareReading(fold(a[0]), fold(b[0]))).map(([d, w]) => ({ key: `dep|${k}|${d}`, title: d || t('部署の記載なし', 'No Department'), rows: w }));
         return section;
       });
+    marks = marksOf(sections.map((s) => rowOf(yomi(s.rows[0]!))));
   }
-  return { sections, people: matched.length, companies: byCompany ? sections.length : null };
+  return { sections, people: matched.length, companies: byCompany ? sections.length : null, marks };
 }

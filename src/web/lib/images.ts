@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Card, ImageSide } from '../../shared/model';
 import { api } from './api';
 import { cropper } from './cropper';
-import { pairOf } from './tone';
+import { fixOf, type Fix, type View } from './tone';
 
 // 名刺の画像はメモリーにだけ置き、古いものから捨てる。端末の保存領域には書かない
 const LIMITS = { thumb: 1000, full: 30 };
@@ -12,16 +12,17 @@ interface Kept {
 }
 const kept = new Map<string, Kept>();
 const loading = new Map<string, Promise<Kept>>();
-/** 名刺ごとの、表と裏の補正。小さい画像から一度だけ見積もり、大きい画像にも同じものを使う */
-const pairs = new Map<string, Promise<ReturnType<typeof pairOf>>>();
+type Face = 'front' | 'back';
+/** 名刺の面ごとの、写り具合。小さい画像から一度だけ調べる */
+const views = new Map<string, Promise<View | null>>();
 let era = 0;
 
 const keyOf = (cardId: string, side: ImageSide, toned: boolean) => `${cardId}/${side}${toned ? '+' : ''}`;
 const isThumb = (key: string) => key.includes('-thumb');
 
 export function forgetImages(cardId?: string): void {
-  if (cardId) pairs.delete(cardId);
-  else { era++; pairs.clear(); }
+  if (cardId) { views.delete(`${cardId}/front`); views.delete(`${cardId}/back`); }
+  else { era++; views.clear(); }
   for (const [key, { url }] of kept) {
     if (cardId && !key.startsWith(cardId)) continue;
     URL.revokeObjectURL(url);
@@ -29,20 +30,27 @@ export function forgetImages(cardId?: string): void {
   }
 }
 
-function pairFor(card: Card): Promise<ReturnType<typeof pairOf>> {
-  const ready = pairs.get(card.id);
+const thumbOf = async (card: Card, face: Face): Promise<ImageBitmap> => createImageBitmap((await load(card, `${face}-thumb`, false)).blob);
+
+function viewFor(card: Card, face: Face): Promise<View | null> {
+  const key = `${card.id}/${face}`, ready = views.get(key);
   if (ready) return ready;
-  const light = async (side: 'front' | 'back') => cropper.light(await createImageBitmap((await load(card, `${side}-thumb`, false)).blob));
-  const job = (async () => { const front = await light('front'); return pairOf(front, card.hasBack && !front.gains ? await light('back') : null); })();
-  pairs.set(card.id, job);
-  job.catch(() => { if (pairs.get(card.id) === job) pairs.delete(card.id); }); // 通信が切れたときなど。次に見るときに、もう一度見積もる
+  const job = (async () => cropper.view(key, await thumbOf(card, face)))();
+  views.set(key, job);
+  job.catch(() => { if (views.get(key) === job) views.delete(key); }); // 通信が切れたときなど。次に見るときに、もう一度調べる
   return job;
 }
 
-/** 色味を整えた画像。整える必要がなければ、元の画像 */
+/** 面の補正のしかた。裏には表の結果を使う。表は、白い紙が写っていないときだけ裏も調べる（一覧で、裏の画像まで読み込まないように） */
+async function fixFor(card: Card, face: Face): Promise<Fix | null> {
+  const own = await viewFor(card, face);
+  return fixOf(own, face === 'back' ? await viewFor(card, 'front') : card.hasBack && !own?.white ? await viewFor(card, 'back') : null);
+}
+
+/** 補正した画像。補正しなくてよければ、元の画像 */
 async function tone(card: Card, side: ImageSide): Promise<Blob> {
-  const { blob } = await load(card, side, false), pair = await pairFor(card), gains = side.startsWith('front') ? pair.front : pair.back;
-  return gains ? new Blob([await cropper.tone(await createImageBitmap(blob), gains)], { type: 'image/jpeg' }) : blob;
+  const face = side.startsWith('front') ? 'front' : 'back', { blob } = await load(card, side, false), fix = await fixFor(card, face);
+  return fix ? new Blob([await cropper.tone(`${card.id}/${face}`, await createImageBitmap(blob), isThumb(side) ? null : await thumbOf(card, face), fix)], { type: 'image/jpeg' }) : blob;
 }
 
 async function load(card: Card, side: ImageSide, toned: boolean): Promise<Kept> {
@@ -74,7 +82,7 @@ export function useCardImage(card: Card | null, side: ImageSide, visible = true)
   useEffect(() => {
     if (!card || !visible) return;
     let live = true;
-    // 色味を整えられなければ、元の画像のまま見せる
+    // 補正できなければ、元の画像のまま見せる
     load(card, side, toned).catch((e) => { if (!toned || !live) throw e; return load(card, side, false); }).then(({ url }) => live && setState({ key, url }), () => {});
     return () => { live = false; };
   }, [key, visible]);
@@ -83,14 +91,14 @@ export function useCardImage(card: Card | null, side: ImageSide, visible = true)
   return state?.key === key ? state.url : (kept.get(key) ?? kept.get(keyOf(id, side, false)))?.url ?? null;
 }
 
-/** 色味を整えると変わる面か。調べ終わるまでは false */
-export function useCast(card: Card, side: 'front' | 'back'): boolean {
+/** 補正すると変わる面か。調べ終わるまでは false */
+export function useFixable(card: Card, side: Face): boolean {
   // 表と裏の結果をまとめて持つ。面ごとに調べ直すと、裏返すたびに1コマだけ「わからない」に戻り、ボタンがちらつく
-  const { id } = card, [known, setKnown] = useState<{ id: string; pair: ReturnType<typeof pairOf> } | null>(null);
+  const { id } = card, [known, setKnown] = useState<{ id: string; front: boolean; back: boolean } | null>(null);
   useEffect(() => {
     let live = true;
-    pairFor(card).then((pair) => { if (live) setKnown({ id, pair }); }, () => {});
+    Promise.all([fixFor(card, 'front'), card.hasBack ? fixFor(card, 'back') : null]).then(([front, back]) => { if (live) setKnown({ id, front: front !== null, back: back !== null }); }, () => {});
     return () => { live = false; };
   }, [id]);
-  return known?.id === id && known.pair[side] !== null;
+  return known?.id === id && known[side];
 }

@@ -8,7 +8,7 @@ export interface Sample {
   key: string;
   /** 同じ人の名刺には、同じ名前を付ける */
   who: string;
-  look: { kind: Kind; color: string; warm?: boolean; back?: boolean };
+  look: { kind: Kind; color: string; warm?: boolean; shade?: boolean; back?: boolean };
   daysAgo: number | null;
   past?: boolean;
   /** 承認を待つ名刺。登録せずに「確認」へ出す */
@@ -36,7 +36,7 @@ export const SAMPLES: Sample[] = [
   { key: 'matsumoto', who: '松本', look: { kind: 'cream', color: '#3a5f2c' }, daysAgo: 37, data: { ja: side('松本 恵', '北つばめ物流株式会社', ['経営企画室'], '室長代理', '架空市一番町 0-6'), en: none, kana: 'まつもと めぐみ', companyKana: 'きたつばめぶつりゅう', emails: ['matsumoto@example.co.jp'], phones: [tel('022-000-0119')], seniority: '課長級', industry: '物流', occupation: '企画' } },
   { key: 'watanabe', who: '渡邉', look: { kind: 'band', color: '#a5542a', warm: true }, daysAgo: 15, data: { ja: side('渡邉 亮介', '有限会社こまどり製菓', [], '代表取締役', '架空市本町 0-12'), en: none, kana: 'わたなべ りょうすけ', companyKana: 'こまどりせいか', emails: ['info@example.ne.jp'], phones: [tel('075-000-0134')], urls: ['https://komadori.example.jp/'], seniority: '経営層', industry: '商社・小売', occupation: '経営' } },
   { key: 'li', who: '李', look: { kind: 'dark', color: '#2b3a67', back: true }, daysAgo: 21, unseen: true, data: { ja: side('李 美玲', '東雲ソフトラボ株式会社', ['プロダクト開発部'], 'シニアエンジニア', '架空市中央 0-7'), en: side('Meiling Li', 'Shinonome Softlab Inc.', ['Product Development'], 'Senior Engineer', '0-7 Chuo, Kaku City'), kana: 'り めいりん', companyKana: 'しののめそふとらぼ', emails: ['meiling.li@example.com'], phones: [tel('03-0000-0177', '直通')], urls: ['https://shinonome.example.com/'], seniority: '担当', industry: 'IT', occupation: '技術' } },
-  { key: 'kobayashi', who: '小林', look: { kind: 'white', color: '#4b4f56' }, daysAgo: 68, data: { ja: side('小林 大翔', '株式会社ひなた設計', ['設計部'], '一級建築士', '架空市緑町 0-9'), en: none, kana: 'こばやし ひろと', companyKana: 'ひなたせっけい', emails: ['kobayashi@example.co.jp'], phones: [tel('052-000-0181')], seniority: '担当', industry: '建設・不動産', occupation: '専門職' } },
+  { key: 'kobayashi', who: '小林', look: { kind: 'white', color: '#4b4f56', shade: true }, daysAgo: 68, data: { ja: side('小林 大翔', '株式会社ひなた設計', ['設計部'], '一級建築士', '架空市緑町 0-9'), en: none, kana: 'こばやし ひろと', companyKana: 'ひなたせっけい', emails: ['kobayashi@example.co.jp'], phones: [tel('052-000-0181')], seniority: '担当', industry: '建設・不動産', occupation: '専門職' } },
   { key: 'yamaguchi', who: '山口', look: { kind: 'tate', color: '#33302e' }, daysAgo: 96, data: { ja: side('山口 さくら', '山口さくら法律事務所', [], '弁護士', '架空市官庁通 0-2'), en: none, kana: 'やまぐち さくら', companyKana: 'やまぐちさくらほうりつじむしょ', emails: ['yamaguchi@example.jp'], phones: [tel('06-0000-0126')], seniority: '経営層', industry: '法律・会計', occupation: '専門職' } },
   { key: 'nakamura', who: '中村', look: { kind: 'white', color: '#2f7f5f' }, daysAgo: 68, data: { ja: side('中村 陽子', '架空市役所', ['産業振興部', '産業振興課'], '係長', '架空市役所前 0-1'), en: none, kana: 'なかむら ようこ', companyKana: 'かくうしやくしょ', emails: ['nakamura@example.lg.jp'], phones: [tel('092-000-0110')], seniority: '担当', industry: '官公庁', occupation: '事務' } },
   { key: 'kim', who: 'David', look: { kind: 'white', color: '#0b6273' }, daysAgo: 21, unseen: true, data: { ja: none, en: side('David Kim', 'Harbor & Pine LLC', ['Product'], 'Product Manager', '0 Example Avenue, Seattle, WA'), kana: 'デイヴィッド キム', companyKana: 'harbor pine', emails: ['david@example.org'], phones: [tel('+1 206-555-0148', '直通')], seniority: '課長級', industry: 'IT', occupation: '企画' } },

@@ -187,6 +187,20 @@ for (const [shape, tall] of [['横長', false], ['縦長', true]] as const) test
   await expect(images).toHaveCount(2);
   expect(await unfit(page)).toEqual([]);
 });
+test('スマホの影が落ちた名刺は、影を消して見せる。元の写真にも戻せる', async ({ page }) => {
+  /** 影の外（左上）と、影の中（右下）の、紙の明るさ */
+  const paper = () => page.locator('.layer[data-at=top] .hero .on img').first().evaluate(async (el) => {
+    const i = el as HTMLImageElement; await i.decode();
+    const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = 109; c.height = 66; x.drawImage(i, 0, 0, 109, 66);
+    return [[2, 2], [90, 55]].map(([X, Y]) => { const d = x.getImageData(X!, Y!, 6, 6).data; return Math.min(...[0, 1, 2].map((k) => d.filter((_, n) => n % 4 === k).reduce((t, v) => t + v, 0) / 36)); });
+  });
+  await openPerson(page, '小林 大翔');
+  await expect.poll(async () => Math.min(...(await paper()))).toBeGreaterThan(236);
+  await page.getByRole('button', { name: '元の写真に戻す' }).tap();
+  await expect.poll(async () => { const [out, shade] = await paper(); return out! - shade!; }).toBeGreaterThan(50);
+  await page.getByRole('button', { name: '写真を補正する' }).tap();
+  await expect.poll(async () => Math.min(...(await paper()))).toBeGreaterThan(236);
+});
 test('縦長の名刺は、名刺の上を押したときだけ裏返る', async ({ page }) => {
   await page.route(/takahashi-2-(?!back)/, async (r) => r.fulfill({ contentType: 'image/jpeg', body: readFileSync('src/demo/cards/yamaguchi.jpg') }));
   await openPerson(page, '髙橋 健太郎');

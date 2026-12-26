@@ -27,7 +27,7 @@ function fill(): void {
       }
     }
     const id = crypto.randomUUID();
-    cards.set(id, { id, key: s.key, personId, status: s.wait ? 'review' : 'filed', error: null, receivedOn: s.daysAgo === null ? null : day(s.daysAgo), capturedAt: at, isCurrent: !s.past, hasBack: Boolean(s.look.back), toned: Boolean(s.look.warm), unseen: Boolean(s.unseen), data, updatedAt: at, version: 1, deletedAt: null, undo: null });
+    cards.set(id, { id, key: s.key, personId, status: s.wait ? 'review' : 'filed', error: null, receivedOn: s.daysAgo === null ? null : day(s.daysAgo), capturedAt: at, isCurrent: !s.past, hasBack: Boolean(s.look.back), toned: Boolean(s.look.warm || s.look.shade), unseen: Boolean(s.unseen), data, updatedAt: at, version: 1, deletedAt: null, undo: null });
   }
 }
 

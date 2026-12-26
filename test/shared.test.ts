@@ -3,7 +3,8 @@ import { describe, test } from 'node:test';
 import { findCandidates, indexPeople } from '../src/shared/match';
 import type { Card, CardData, Person } from '../src/shared/model';
 import { doubtsOf, guessesOf, isOddPhone, oddities } from '../src/shared/check';
-import { applyTone, lightOf, pairOf } from '../src/web/lib/tone';
+import { lightOf } from '../src/web/lib/light';
+import { applyTone, fixOf, viewOf } from '../src/web/lib/tone';
 import { cleanLine, compareReading, fold, isEmail, kanaToRomaji, looseRomaji, safeUrl, shortCompany, telDigits } from '../src/shared/text';
 import { aiCard } from './harness';
 
@@ -129,43 +130,111 @@ describe('承認が必要な名刺を見分ける', () => {
   });
 });
 
-describe('色味を整える', () => {
+describe('写真の補正', () => {
   type Rgb = [number, number, number];
-  /** 紙の上に、文字と模様が2割ある名刺 */
-  const paint = (paper: Rgb, ink: Rgb = [40, 36, 38], logo: Rgb = [30, 95, 140]): Uint8ClampedArray => {
-    const out = new Uint8ClampedArray(180 * 109 * 4);
-    for (let i = 0; i < out.length / 4; i++) { const c = i % 10 === 0 ? ink : i % 10 === 5 ? logo : paper, n = ((i * 7919) % 7) - 3; out.set([c[0] + n, c[1] + n, c[2] + n, 255], i * 4); }
+  const W = 360, H = 218, WHITE: Rgb = [251, 250, 248], INK: Rgb = [38, 36, 38], NAVY: Rgb = [30, 62, 110], GREY: Rgb = [214, 214, 212];
+  const lin = (v: number) => (v / 255) ** 2.2, byte = (v: number) => 255 * Math.min(1, Math.max(0, v)) ** (1 / 2.2);
+  interface Face { paper?: Rgb; ink?: Rgb; right?: Rgb; scale?: number; paint?: (x: number, y: number) => Rgb | null }
+  type Lamp = (x: number, y: number) => Rgb;
+  /** 文字の行、丸い印、右側の色の面がある名刺を、光を当てて写したもの。x と y は、360×218の中の位置 */
+  const shoot = ({ paper = WHITE, ink = INK, right, scale = 1, paint }: Face, lamp: Lamp): Uint8ClampedArray => {
+    const out = new Uint8ClampedArray(W * scale * H * scale * 4);
+    let seed = 7;
+    for (let Y = 0, i = 0; Y < H * scale; Y++) for (let X = 0; X < W * scale; X++, i++) {
+      const x = X / scale, y = Y / scale, text = x > 24 && x < 210 && ((y > 80 && y < 110 && (x | 0) % 9 < 3) || (y > 140 && y < 196 && (y - 140) % 12 < 7 && (x | 0) % 5 < 2));
+      const c = paint?.(x, y) ?? (text ? ink : Math.hypot(x - 40, y - 40) < 14 ? [31, 95, 139] : right && x > 250 ? right : paper), l = lamp(x, y), n = ((seed = (seed * 48271) % 2147483647) % 3) - 1; // 縮めた画像に残る、わずかなざらつき
+      for (let k = 0; k < 3; k++) out[i * 4 + k] = byte(lin(c[k]!) * l[k]!) + n;
+      out[i * 4 + 3] = 255;
+    }
     return out;
   };
-  const spread = (px: Uint8ClampedArray, i = 1) => Math.max(...px.slice(i * 4, i * 4 + 3)) - Math.min(...px.slice(i * 4, i * 4 + 3));
-  const castOf = (px: Uint8ClampedArray) => lightOf(px).gains;
-  test('暖色の光で偏った白い紙は、ほぼ白に戻る', () => {
-    for (const paper of [[235, 200, 150], [230, 210, 170], [222, 196, 160], [250, 226, 190]] as Rgb[]) {
-      const px = paint(paper), gains = castOf(px);
-      assert.ok(gains, String(paper));
-      assert.ok(gains.every((g) => g >= 1));
-      applyTone(px, gains);
-      assert.ok(spread(px) < 22, `${paper} → ${px.slice(4, 7)}`);
-      assert.ok(Math.max(...px.slice(4, 7)) >= Math.max(...paper) - 4, '暗くならない');
-      assert.ok((castOf(px) ?? [1]).every((g) => g < 1.2), '行き過ぎず、残りの偏りはわずか');
-    }
+  const even = (r: number, g = r, b = r): Lamp => () => [r, g, b];
+  /** はっきりした影から、ぼやけた影まで。soft は、ふちの幅 */
+  const shadow = (soft: number, dark: Rgb, base: Rgb = [0.75, 0.72, 0.6]): Lamp => (x, y) => { const k = Math.min(1, Math.max(0, 0.5 + (x * 0.8 + y * 0.6 - 200) / soft)); return base.map((v, c) => v * (1 - k + k * dark[c]!)) as Rgb; };
+  const flash: Lamp = (x, y) => { const k = Math.exp(-((x - 230) ** 2 + (y - 60) ** 2) / 4200); return [0.5 + 0.45 * k, 0.46 + 0.48 * k, 0.33 + 0.55 * k]; };
+  const fixed = (px: Uint8ClampedArray, scale = 1): Uint8ClampedArray | null => {
+    const small = scale === 1 ? px : Uint8ClampedArray.from({ length: W * H * 4 }, (_, i) => px[(((i >> 2) / W) | 0) * scale * W * scale * 4 + ((i >> 2) % W) * scale * 4 + (i % 4)]!), light = lightOf(small, W, H), fix = fixOf(viewOf(light), null), out = px.slice();
+    if (!fix) return null;
+    applyTone(out, W * scale, H * scale, light, fix);
+    return out;
+  };
+  const at = (px: Uint8ClampedArray, x: number, y: number, scale = 1): Rgb => { const s: Rgb = [0, 0, 0]; for (let v = 0; v < 3; v++) for (let u = 0; u < 3; u++) for (let c = 0; c < 3; c++) s[c]! += px[((y * scale + v) * W * scale + x * scale + u) * 4 + c]! / 9; return s; };
+  /** 文字のない、紙だけのところ */
+  const BLANK = [[8, 8], [230, 8], [340, 10], [120, 60], [8, 120], [240, 100], [340, 110], [230, 205], [340, 208], [8, 206]] as const;
+  const worst = (px: Uint8ClampedArray, spots: readonly (readonly [number, number])[] = BLANK) => Math.min(...spots.flatMap(([x, y]) => at(px, x, y)));
+  const LAMPS: [string, Lamp][] = [
+    ['暖色の光', even(0.8, 0.68, 0.42)], ['青みがかった日陰', even(0.6, 0.64, 0.73)], ['暗い', even(0.16, 0.16, 0.15)], ['紫がかった暗がり', even(0.15, 0.1, 0.15)],
+    ['ぼやけた影', shadow(120, [0.2, 0.15, 0.2])], ['手やスマホの影', shadow(40, [0.38, 0.4, 0.46])], ['日なたの影', shadow(6, [0.25, 0.3, 0.38], [0.95, 0.93, 0.86])], ['フラッシュが一部に当たった', flash],
+  ];
+  for (const [name, lamp] of LAMPS) test(`${name}写真は、紙がむらなく白くなり、文字は濃いまま残る`, () => {
+    const px = shoot({}, lamp), out = fixed(px);
+    assert.ok(out, '補正する');
+    assert.ok(worst(px) < 215, '見本が、もとから白い');
+    assert.ok(worst(out) > 228, `紙 ${worst(out).toFixed(0)}`);
+    for (const [x, y] of [[8, 8], [340, 110], [230, 205]] as const) { const c = at(out, x, y); assert.ok(Math.max(...c) - Math.min(...c) < 14, `色が残った ${c.map(Math.round)}`); }
+    // 文字の濃さは、明るさの比で比べる。行の左、真ん中、右のどこでも、もとの2割増しまで
+    for (const from of [28, 110, 190]) { const row: number[] = Array.from({ length: 18 }, (_, k) => out[(95 * W + from + k) * 4 + 1]!); assert.ok(lin(Math.min(...row)) < lin(INK[1]) * 1.2 + 0.02, `文字 ${Math.min(...row)}`); }
   });
-  test('青みがかった日陰の写真も戻る', () => { const px = paint([208, 214, 226]), gains = castOf(px); assert.ok(gains); applyTone(px, gains); assert.ok(spread(px) < 12); });
-  test('白い紙、濃い色の紙、黒い名刺、模様だけの画像は変えない', () => {
-    for (const paper of [[246, 246, 244], [255, 255, 255], [226, 224, 219], [255, 230, 90], [250, 190, 205], [190, 225, 195], [175, 205, 245], [200, 40, 40], [28, 26, 30], [240, 150, 60]] as Rgb[]) assert.equal(castOf(paint(paper)), null, String(paper));
+  test('大きい画像にも、小さい画像から見積もった光を引き伸ばして使える', () => {
+    const out = fixed(shoot({ scale: 3 }, shadow(40, [0.38, 0.4, 0.46])), 3)!, logo = at(out, 40, 40, 3);
+    const paper = BLANK.flatMap(([x, y]) => at(out, x, y, 3));
+    assert.ok(Math.min(...paper) > 228 && Math.max(...paper) < 254, '場所がずれると、日なたの側が白く飛ぶ');
+    assert.ok([31, 95, 139].every((v, c) => Math.abs(logo[c]! - v) < 16), `印の色 ${logo.map(Math.round)}`);
+  });
+  test('文字の行が詰まったところだけに落ちた、小さな影も消す', () => {
+    const lamp: Lamp = (x, y) => { const k = Math.min(1, Math.max(0, (34 - Math.hypot(x - 112, (y - 168) * 1.3)) / 16)); return [0.8 - 0.45 * k, 0.78 - 0.43 * k, 0.7 - 0.36 * k]; };
+    // 行のあいだの、紙が見えているところ
+    const px = shoot({}, lamp), out = fixed(px)!, gaps = [[100, 160], [112, 160], [120, 172], [104, 172]] as const;
+    assert.ok(worst(px, gaps) < 175, '見本に影がある');
+    assert.ok(worst(out, gaps) > 225, `残った影 ${worst(out, gaps).toFixed(0)}`);
+  });
+  test('影の中にあっても、印刷の色は消さない', () => {
+    const lamp = shadow(60, [0.4, 0.42, 0.48]), grey = fixed(shoot({ right: GREY }, lamp))!, navy = fixed(shoot({ right: NAVY }, lamp))!;
+    for (const y of [20, 110, 200]) {
+      const g = at(grey, 300, y), n = at(navy, 300, y);
+      assert.ok(Math.abs(g[1] - GREY[1]) < 16, `薄い灰色 ${g.map(Math.round)}`);
+      assert.ok(n[2] > n[1] + 20 && n[1] > n[0] + 10 && n[2] < 150, `紺 ${n.map(Math.round)}`);
+    }
+    assert.ok(worst(grey, BLANK.filter(([x]) => x < 250)) > 228);
+  });
+  test('きれいに撮れた写真と、色の付いた紙は変えない', () => {
+    assert.ok(!fixed(shoot({}, even(0.97))));
+    for (const [paper, ink] of [[[255, 230, 90], INK], [[250, 190, 205], INK], [[190, 225, 195], INK], [[175, 205, 245], INK], [[200, 40, 40], WHITE], [[28, 26, 30], [216, 181, 106]], [[196, 188, 172], WHITE], [[240, 150, 60], INK], [NAVY, WHITE]] as [Rgb, Rgb][]) assert.ok(!fixed(shoot({ paper, ink }, even(0.95))), String(paper));
     let seed = 1;
-    const mixed = new Uint8ClampedArray(180 * 109 * 4).map((_, i) => { seed = (seed * 48271) % 2147483647; return i % 4 === 3 ? 255 : seed % 256; });
-    assert.equal(castOf(mixed), null);
-    assert.equal(castOf(new Uint8ClampedArray(0)), null);
+    const noise = new Uint8ClampedArray(W * H * 4).map((_, i) => { seed = (seed * 48271) % 2147483647; return i % 4 === 3 ? 255 : seed % 256; });
+    assert.equal(fixOf(viewOf(lightOf(noise, W, H)), null), null, '模様だけ');
+    assert.equal(fixOf(viewOf(lightOf(new Uint8ClampedArray(0), 0, 0)), null), null, '空');
+  });
+  test('全面の写真やぼかしは、光のむらと取り違えない', () => {
+    const sky = (x: number): Rgb => [30 + x * 0.3, 90 + x * 0.3, 190 + x * 0.12], view = viewOf(lightOf(shoot({ paint: sky }, even(0.9)), W, H))!;
+    assert.equal(fixOf(view, null), null);
+    // 白っぽいところが少しあっても、紙とは限らない
+    const beach = (x: number, y: number): Rgb => (x < 28 ? [240, 228, 200] : sky(x + y / 3));
+    assert.equal(fixOf(viewOf(lightOf(shoot({ paint: beach }, even(0.8)), W, H)), null), null);
+    // 片側だけのぼかしは残し、紙は白くする
+    const fade = (x: number, y: number): Rgb | null => (x > 220 && !(y < 0) ? [251 - (x - 220) * 0.9, 250 - (x - 220) * 0.45, 248] : null), out = fixed(shoot({ paint: fade }, even(0.5, 0.47, 0.4)))!, edge = at(out, 350, 100);
+    assert.ok(worst(out, [[8, 8], [120, 60], [8, 206]]) > 225);
+    assert.ok(edge[2] - edge[0] > 60, `ぼかし ${edge.map(Math.round)}`);
+  });
+  test('濃い色の名刺は、明るさを変えずに、影だけを消す', () => {
+    const px = shoot({ paper: NAVY, ink: WHITE }, shadow(60, [0.4, 0.42, 0.45], [0.9, 0.9, 0.88])), out = fixed(px)!, a = at(out, 8, 8), b = at(out, 340, 205);
+    assert.ok(at(px, 8, 8)[2] - at(px, 340, 205)[2] > 25);
+    assert.ok(Math.abs(a[2] - b[2]) < 10, `${a.map(Math.round)} と ${b.map(Math.round)}`);
+    assert.ok(Math.abs(a[2] - at(px, 8, 8)[2]) < 14);
   });
   describe('表と裏', () => {
-    const warm = lightOf(paint([235, 200, 150])), warmer = lightOf(paint([222, 180, 120])), white = lightOf(paint([246, 246, 244])), blue = lightOf(paint([30, 62, 110], [240, 215, 170])), yellow = lightOf(paint([255, 230, 90]));
-    test('白いまま写った紙だけを、白とみなす', () => assert.deepEqual([warm, white, blue, yellow, lightOf(new Uint8ClampedArray(0))].map((l) => [l.gains !== null, l.white]), [[true, false], [false, true], [false, false], [false, false], [false, false]]));
-    test('表で見つかった偏りを、裏が何色でも同じ値で戻す', () => { for (const back of [blue, yellow, white, warmer, null]) assert.deepEqual(pairOf(warm, back), { front: warm.gains, back: warm.gains }); });
-    test('表に白がなければ、裏で見つかった偏りを両面に使う', () => { for (const front of [blue, yellow]) assert.deepEqual(pairOf(front, warm), { front: warm.gains, back: warm.gains }); });
-    test('白いまま写った表には触れない', () => assert.deepEqual(pairOf(white, warm), { front: null, back: warm.gains }));
-    test('どちらにも手がかりがなければ、変えない', () => { for (const back of [blue, white, null]) assert.deepEqual(pairOf(blue, back), { front: null, back: null }); });
-    test('暖色の光で黒ずんだ青は、青に戻る', () => { const px = paint([30, 54, 62]); applyTone(px, warm.gains!); const [r, g, b] = px.slice(4, 7) as unknown as [number, number, number]; assert.ok(b > g + 12 && g > r + 12, [r, g, b].join()); assert.ok(r >= 24, '暗くしない'); });
+    const lamp = even(0.8, 0.68, 0.42), see = (face: Face, l = lamp) => viewOf(lightOf(shoot(face, l), W, H))!;
+    const white = see({}), cool = see({}, even(0.96)), navy = see({ paper: NAVY, ink: WHITE }), cream = see({ paper: [250, 242, 219] }), dim = see({}, even(0.2, 0.15, 0.17));
+    test('白い紙が写っていれば、その面から決める', () => { for (const other of [null, navy, dim]) assert.deepEqual(fixOf(white, other), { whiten: true, gains: null }); });
+    test('裏に白い紙がなければ、何色でも、表で見つかった偏りを同じ値で戻す', () => {
+      const { whiten, gains } = fixOf(navy, white)!;
+      assert.equal(whiten, false);
+      assert.ok(gains && Math.min(...gains) === 1 && gains[2] > gains[1] && gains[1] > gains[0], String(gains));
+      assert.equal(fixOf(cream, null)!.whiten, true, '1面だけでは、白い紙と見分けられない');
+      assert.deepEqual(fixOf(cream, white), { whiten: false, gains }, '表の白と比べれば、薄い色の紙とわかる');
+    });
+    test('暗い面の色の違いは、紙の色とみなさない', () => assert.deepEqual(fixOf(dim, white), { whiten: true, gains: null }));
+    test('表に偏りがなければ、色の付いた裏は変えない', () => assert.equal(fixOf(see({ paper: NAVY, ink: WHITE }, even(0.96)), cool), null));
+    test('借りた倍率だけでも、白く飛んだところに色を付けない', () => { const px = new Uint8ClampedArray([255, 255, 255, 255, 30, 54, 62, 255]); applyTone(px, 2, 1, null, fixOf(navy, white)!); assert.deepEqual([...px.slice(0, 3)], [255, 255, 255]); assert.ok(px[6]! > px[5]! + 8 && px[4]! >= 29, [...px].join()); });
   });
-  test('白く飛んだところに、色を付けない', () => { const px = paint([235, 200, 150]); px.set([255, 255, 255], 0); applyTone(px, castOf(px)!); assert.deepEqual([...px.slice(0, 3)], [255, 255, 255]); });
 });

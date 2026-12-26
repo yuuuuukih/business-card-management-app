@@ -1,14 +1,15 @@
-// デモとREADMEに使う、架空の名刺の画像を描く。内容は src/demo/sample.ts。描き直すときだけ動かす
+// デモとREADMEに使う、架空の名刺の画像を描く。内容は src/demo/sample.ts。描き直すときだけ動かす。
+// 名刺の名前（key）を並べると、その名刺だけを描き直す: node scripts/demo-cards.mjs kobayashi
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 await build({ entryPoints: ['src/demo/sample.ts'], outfile: 'build/sample.mjs', bundle: true, format: 'esm', platform: 'node', logLevel: 'warning' });
-const { SAMPLES } = await import('../build/sample.mjs');
+const { SAMPLES } = await import('../build/sample.mjs'), only = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome' }), page = await browser.newPage();
 mkdirSync('src/demo/cards', { recursive: true });
-for (const s of SAMPLES) for (const face of s.look.back ? ['front', 'back'] : ['front']) {
-  const [full, thumb] = await page.evaluate(async ({ look: { kind, color, warm }, data, face, seed }) => {
+for (const s of SAMPLES) if (!only.length || only.includes(s.key)) for (const face of s.look.back ? ['front', 'back'] : ['front']) {
+  const [full, thumb] = await page.evaluate(async ({ look: { kind, color, warm, shade }, data, face, seed }) => {
     const back = face === 'back', tate = kind === 'tate', dark = (kind === 'dark') !== back, side = back ? data.en : data.ja.name ? data.ja : data.en;
     const W = tate ? 660 : 1092, H = tate ? 1092 : 660, ink = dark ? '#f4f6f6' : '#23201f', soft = dark ? '#ffffffb8' : '#4b4644', min = '"Hiragino Mincho ProN",serif', gothic = '"Hiragino Sans",sans-serif', latin = '"Avenir Next","Hiragino Sans",sans-serif', en = !/[ぁ-んァ-ヶ一-龠𠮷]/.test(side.name), sans = en ? latin : gothic;
     const el = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = el.getContext('2d');
@@ -32,6 +33,10 @@ for (const s of SAMPLES) for (const face of s.look.back ? ['front', 'back'] : ['
     // 撮って切り抜いた写真のように、わずかな明るさのむらと粒を付ける
     const light = x.createRadialGradient(W * (0.2 + (seed % 5) * 0.12), H * 0.2, 0, W / 2, H / 2, W * 0.8); light.addColorStop(0, '#ffffff12'); light.addColorStop(1, '#0000001c'); x.fillStyle = light; x.fillRect(0, 0, W, H);
     if (warm) { x.globalCompositeOperation = 'multiply'; x.fillStyle = 'rgb(255,224,182)'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; }
+    if (shade) { // 部屋の明かりと、撮っているスマホの影
+      x.save(); x.globalCompositeOperation = 'multiply'; x.fillStyle = 'rgb(238,224,194)'; x.fillRect(0, 0, W, H);
+      x.filter = 'blur(30px)'; x.translate(W * 0.48, H * 0.26); x.rotate(-0.2); x.fillStyle = 'rgb(142,130,146)'; x.beginPath(); x.roundRect(0, 0, W, H * 2, 60); x.fill(); x.restore();
+    }
     const im = x.getImageData(0, 0, W, H), d = im.data; let r = seed * 7919 + 13; for (let i = 0; i < d.length; i += 4) { r = (r * 16807) % 2147483647; const n = (r / 2147483647 - 0.5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; } x.putImageData(im, 0, 0);
     const bytes = async (k, q) => { const c = Object.assign(document.createElement('canvas'), { width: Math.round(W * k), height: Math.round(H * k) }), y = c.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(el, 0, 0, c.width, c.height); return new Promise((done) => c.toBlob(async (b) => done([...new Uint8Array(await b.arrayBuffer())]), 'image/jpeg', q)); };
     return [await bytes(1, 0.78), await bytes(0.33, 0.8)];
@@ -39,6 +44,7 @@ for (const s of SAMPLES) for (const face of s.look.back ? ['front', 'back'] : ['
   const name = `src/demo/cards/${s.key}${face === 'back' ? '-back' : ''}`;
   writeFileSync(`${name}.jpg`, new Uint8Array(full)); writeFileSync(`${name}-thumb.jpg`, new Uint8Array(thumb));
 }
+if (only.length) { await browser.close(); console.log(`${only.join('、')} を描きました`); process.exit(); }
 const og = await browser.newPage({ viewport: { width: 1200, height: 630 } }), shot = (n) => `data:image/jpeg;base64,${readFileSync(`docs/images/${n}.jpg`).toString('base64')}`;
 await og.setContent(`<body style="margin:0;width:1200px;height:630px;overflow:hidden;background:#e4dde3;font-family:'Hiragino Sans';position:relative">
   <div style="position:absolute;left:72px;top:196px"><h1 style="margin:0;font-size:76px;letter-spacing:2px;color:#221a21">名刺</h1><p style="margin:22px 0 0;font-size:28px;line-height:1.7;color:#5b4d59">撮るだけで、人ごとに整理する。<br>架空の名刺で触れるデモ</p></div>

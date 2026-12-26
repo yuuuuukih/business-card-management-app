@@ -313,7 +313,7 @@ test.describe('裏面の切り抜き', () => {
     await none(page).tap();
     await expect.poll(() => cards(dev)).toEqual([1, 0]);
   });
-  test('表を直すと、裏の色味も合わせ直す', async ({ page }) => {
+  test('表を直すと、裏の補正も合わせ直す', async ({ page }) => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
     const input = page.locator('.cv input[type=file]'), src = () => fix(page, '裏面').locator('img').getAttribute('src');
     await input.setInputFiles(file('a.jpg', await photo(page, { desk: 'grey' })));
@@ -665,7 +665,7 @@ test.describe('自動の登録', () => {
   });
 });
 
-test.describe('色味', () => {
+test.describe('写真の補正', () => {
   /** 暖色の光が当たった写真。白い部分がオレンジがかる */
   const warm = async (page: Page, card = 'white') => Buffer.from(await page.evaluate(async (card) => {
     const c = (window as any).__photo({ desk: 'grey', card }) as HTMLCanvasElement, x = c.getContext('2d')!;
@@ -683,7 +683,7 @@ test.describe('色味', () => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
     await page.locator('.cv input[type=file]').setInputFiles(file('warm.jpg', await warm(page)));
     await expect(page.getByText('切り抜きました')).toBeVisible();
-    const got = '.got img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色' });
+    const got = '.got img', on = page.getByRole('button', { name: '補正する' }), off = page.getByRole('button', { name: '元の写真' });
     await expect(on).toHaveAttribute('aria-pressed', 'true');
     expect(await tint(page, got)).toBeLessThan(15);
     await audit(page, '.cv');
@@ -706,9 +706,9 @@ test.describe('色味', () => {
     expect(toned).toBe(1);
     const bytes = async () => Buffer.from(await (await dev.app.fetch(`/api/cards/${id}/image/front`)).arrayBuffer()).toString('base64'), before = await bytes();
     await audit(page, '.layer[data-at=top]');
-    await page.getByRole('button', { name: '元の色に戻す' }).tap();
+    await page.getByRole('button', { name: '元の写真に戻す' }).tap();
     await expect.poll(() => tint(page, big)).toBeGreaterThan(40);
-    await page.getByRole('button', { name: '色味を整える' }).tap();
+    await page.getByRole('button', { name: '写真を補正する' }).tap();
     await expect.poll(() => tint(page, big)).toBeLessThan(15);
     expect(await bytes()).toBe(before);
   });
@@ -724,14 +724,14 @@ test.describe('色味', () => {
     const pick = page.locator('.cv input[type=file]');
     await pick.setInputFiles(file('front.jpg', await warm(page, sides[0])));
     await expect(page.getByText('切り抜きました')).toBeVisible();
-    await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(first === 'front' ? 1 : 0);
+    await expect(page.getByRole('button', { name: '補正する' })).toHaveCount(first === 'front' ? 1 : 0);
     await pick.setInputFiles(file('back.jpg', await warm(page, sides[1])));
     await page.getByRole('button', { name: '登録', exact: true }).tap();
     await expect.poll(async () => (await dev.app.db('SELECT has_back, toned FROM cards'))[0]).toEqual({ has_back: 1, toned: 1 });
     await page.getByRole('button', { name: /^完了/ }).tap();
     await page.locator('main .lst .row').first().tap({ timeout: 12_000 });
     await settled(page);
-    const big = '.layer[data-at=top] .hero .on img', on = page.getByRole('button', { name: '色味を整える' }), off = page.getByRole('button', { name: '元の色に戻す' });
+    const big = '.layer[data-at=top] .hero .on img', on = page.getByRole('button', { name: '写真を補正する' }), off = page.getByRole('button', { name: '元の写真に戻す' });
     const compare = async (card: string) => {
       await expect(off).toBeVisible();
       if (card === 'white') await expect.poll(() => hue(page, big)).toBeLessThan(15);
@@ -759,11 +759,53 @@ test.describe('色味', () => {
     expect(places[0]).toMatch(/^\d+・\d+$/);
     await compare(sides[1]);
   });
-  test('色の偏りがなければ、選択は出ない', async ({ page }) => {
+  /** 名刺の画像の、右上と左上の紙の明るさ（緑）。見本の名刺は、右上と左上のすみに何も印刷していない */
+  const corners = (page: Page, img: string) => page.locator(img).first().evaluate(async (el) => {
+    const i = el as HTMLImageElement; await i.decode();
+    const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = 91; c.height = 55; x.drawImage(i, 0, 0, 91, 55);
+    return [[3, 3], [84, 3]].map(([X, Y]) => x.getImageData(X!, Y!, 4, 4).data).map((d) => Math.min(...[0, 1, 2].map((k) => d.filter((_, n) => n % 4 === k).reduce((s, v) => s + v, 0) / 16)));
+  });
+  for (const [name, at, dark] of [['半分にかかった影', [0.62, 0, 1, 1], 0.45], ['フラッシュが当たらなかった側の暗さ', [0.4, 0, 1, 1], 0.6]] as const) test(`${name}を消し、登録した後も元に戻せる`, async ({ page }) => {
+    const bytes = await page.evaluate(async ({ at, dark }) => {
+      const c = (window as any).__photo({ desk: 'grey', tilt: 0 }) as HTMLCanvasElement, x = c.getContext('2d')!, s = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }), y = s.getContext('2d')!;
+      // ふちのぼやけた影を、部屋の明かりの色と一緒に重ねる
+      const g = y.createLinearGradient(c.width * (at[0] - 0.06), 0, c.width * (at[0] + 0.06), 0), rgb = (k: number) => `rgb(${[250, 236, 205].map((v) => Math.round(v * k)).join()})`;
+      for (let k = 0; k <= 12; k++) { const e = k / 12, t = e * e * (3 - 2 * e); g.addColorStop(e, rgb(1 - t * (1 - dark))); }
+      y.fillStyle = g; y.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'multiply'; x.drawImage(s, 0, 0);
+      const b: Blob = await new Promise((r) => c.toBlob(r as BlobCallback, 'image/jpeg', 0.92)), a = new Uint8Array(await b.arrayBuffer()); let t = ''; for (const v of a) t += String.fromCharCode(v); return btoa(t);
+    }, { at, dark });
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
-    await page.locator('.cv input[type=file]').setInputFiles(file('plain.jpg', await photo(page, { desk: 'grey', card: 'white' })));
+    await page.locator('.cv input[type=file]').setInputFiles(file('shade.jpg', Buffer.from(bytes, 'base64')));
     await expect(page.getByText('切り抜きました')).toBeVisible();
-    await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(0);
+    await page.getByRole('button', { name: '元の写真' }).tap();
+    const raw = await corners(page, '.got img');
+    expect(raw[0]! - raw[1]!).toBeGreaterThan(40); // 見本に、影が写っている
+    await page.getByRole('button', { name: '補正する' }).tap();
+    for (const v of await corners(page, '.got img')) expect(v).toBeGreaterThan(232);
+    await page.getByRole('button', { name: '裏はなし' }).tap();
+    await page.getByRole('button', { name: /^完了/ }).tap();
+    // 一覧の小さい画像と、人のページの大きい画像の、どちらからも影が消える
+    await expect(page.locator('main .lst .row').first()).toBeVisible({ timeout: 12_000 });
+    await expect.poll(async () => Math.min(...(await corners(page, 'main .lst .row .th .card:last-child img')))).toBeGreaterThan(228);
+    await page.locator('main .lst .row').first().tap();
+    await settled(page);
+    const big = '.layer[data-at=top] .hero .on img';
+    await expect.poll(async () => Math.min(...(await corners(page, big)))).toBeGreaterThan(232);
+    await page.getByRole('button', { name: '元の写真に戻す' }).tap();
+    await expect.poll(async () => { const [a, b] = await corners(page, big); return a! - b!; }).toBeGreaterThan(40);
+  });
+  test('きれいに撮れていれば、選択は出ない', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    // 見本の写真は端が少し暗いので、紙がどこも白くなるまで明るくする
+    const bright = await page.evaluate(async () => {
+      const c = (window as any).__photo({ desk: 'wood', card: 'white' }) as HTMLCanvasElement, x = c.getContext('2d')!;
+      x.globalCompositeOperation = 'lighter'; x.fillStyle = 'rgb(40,40,40)'; x.fillRect(0, 0, c.width, c.height);
+      const b: Blob = await new Promise((r) => c.toBlob(r as BlobCallback, 'image/jpeg', 0.92)), a = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of a) s += String.fromCharCode(v); return btoa(s);
+    });
+    await page.locator('.cv input[type=file]').setInputFiles(file('plain.jpg', Buffer.from(bright, 'base64')));
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await expect(page.getByRole('button', { name: '補正する' })).toHaveCount(0);
   });
 });
 

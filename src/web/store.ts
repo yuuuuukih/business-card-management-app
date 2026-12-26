@@ -28,7 +28,7 @@ export interface Prefs {
   /** グループを、はじめから開いておくか。「すべて開く・閉じる」で変わる */
   opened: Record<Group, boolean>;
   mode: 'now' | 'old';
-  /** 撮った名刺の色味を整えるか。最後に選んだほうを覚えておく */
+  /** 撮った名刺の写真を補正するか。最後に選んだほうを覚えておく */
   tone: boolean;
 }
 const PREFS: Prefs = {

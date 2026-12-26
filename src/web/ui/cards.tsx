@@ -2,7 +2,7 @@ import type { CSSProperties } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Card, Person } from '../../shared/model';
 import { shortCompany } from '../../shared/text';
-import { useCardImage, useCast } from '../lib/images';
+import { useCardImage, useFixable } from '../lib/images';
 import { companyOf, currentCards, nameOf, roleOf, titleOf } from '../lib/listing';
 import { attempt, cardsOf, editCard } from '../store';
 import { count, t } from '../lib/lang';
@@ -59,16 +59,16 @@ export function CardTurn({ card, back, still = false, onTurn }: { card: Card; ba
   );
 }
 
-/** 照明で色が偏った画像にだけ出る、整えた色と元の色の切り替え */
+/** 暗さ、影、色の偏りがある画像にだけ出る、補正した写真と元の写真の切り替え */
 export function ToneButton({ card, side }: { card: Card; side: 'front' | 'back' }) {
-  const cast = useCast(card, side), [busy, setBusy] = useState(false);
-  if (!cast) return null;
+  const fixable = useFixable(card, side), [busy, setBusy] = useState(false);
+  if (!fixable) return null;
   const turn = async () => {
     setBusy(true);
     await attempt(() => editCard(card.id, () => ({ toned: !card.toned })));
     setBusy(false);
   };
-  return <button type="button" disabled={busy} onClick={() => void turn()}>{card.toned ? t('元の色に戻す', 'Use Original Color') : t('色味を整える', 'Adjust Color')}</button>;
+  return <button type="button" disabled={busy} onClick={() => void turn()}>{card.toned ? t('元の写真に戻す', 'Use Original Photo') : t('写真を補正する', 'Enhance Photo')}</button>;
 }
 
 /** hold を付けた行は、長押しで小さなウィンドウを開ける（ui/peek.tsx） */

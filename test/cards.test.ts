@@ -121,7 +121,7 @@ describe('本人の確認を待たない登録', () => {
   });
 });
 
-test('色味の補正は印だけを変え、画像には触れない', async () => {
+test('写真の補正は印だけを変え、画像には触れない', async () => {
   const id = crypto.randomUUID(), up = await app.fetch('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: encodeUpload({ id, receivedOn: null, toned: true }, [jpeg(), jpeg({ width: 320, height: 193 })]) as any });
   assert.equal(((await up.json()) as Card).toned, true);
   const c = await app.settle(id), bytes = async () => Buffer.from(await (await app.fetch(`/api/cards/${id}/image/front`)).arrayBuffer()).toString('base64'), before = await bytes();

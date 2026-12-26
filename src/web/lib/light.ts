@@ -153,11 +153,14 @@ export function lightOf(px: Uint8ClampedArray, w: number, h: number): Light | nu
 
 /** 急な変化のある画素。近くの差が、離れた差のほとんどを占めるところ。影のふちに重なった薄い印刷の境目も見つかるよう、外側の傾きを引いた値でも比べる */
 function edges(log: readonly Plane[], w: number, h: number): Mask {
-  const out = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h), wave = new Float32Array(w * h);
+  // 写真のざらつき。となりの2画素の平均とのずれを数え、文字のない所の値になるよう、小さいほうから3割の位置を見る
+  for (let i = 1; i < wave.length - 1; i++) wave[i] = Math.abs(log[1]![i - 1]! + log[1]![i + 1]! - 2 * log[1]![i]!);
+  const least = Math.max(0.06, 4.5 * quantile(wave, 0.3));
   const steep = (p: Plane, i: number, step: number, k: number, len: number): boolean => {
     const at = (d: number) => p[i + Math.max(-k, Math.min(len - 1 - k, d)) * step]!, gap = at(1) - at(-1);
-    if (Math.abs(gap) < 0.06) return false;
-    const far = at(4) - at(-4), slope = (at(7) - at(3) + at(-3) - at(-7)) / 8, least = 0.06 + 0.0012 / Math.exp(p[i]!), sharp = (a: number, b: number) => Math.abs(a) > least && Math.abs(a) > 0.72 * Math.abs(b);
+    if (Math.abs(gap) < least) return false;
+    const far = at(4) - at(-4), slope = (at(7) - at(3) + at(-3) - at(-7)) / 8, floor = least + 0.0012 / Math.exp(p[i]!), sharp = (a: number, b: number) => Math.abs(a) > floor && Math.abs(a) > 0.72 * Math.abs(b);
     return sharp(gap, far) || sharp(gap - 2 * slope, far - 8 * slope);
   };
   for (const p of log) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!out[i] && (steep(p, i, 1, x, w) || steep(p, i, w, y, h))) out[i] = 1; }

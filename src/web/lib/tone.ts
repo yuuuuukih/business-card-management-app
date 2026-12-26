@@ -42,7 +42,7 @@ export function fixOf(own: View | null, other: View | null): Fix | null {
   const tinted = own.white && other?.white && lit(own) && lit(other) && (Math.abs(own.cast[0] - other.cast[0]) > 0.1 || Math.abs(own.cast[1] - other.cast[1]) > 0.17);
   if (own.white && !tinted) return Math.log(PAPER / own.darkest) > 0.16 || own.uneven > 0.16 || gainsOf(own) ? { whiten: true, gains: null } : null;
   const gains = other && gainsOf(other);
-  return gains || (own.sure && own.uneven > 0.3) ? { whiten: false, gains } : null;
+  return gains || (own.sure && own.uneven > 0.4) ? { whiten: false, gains } : null;
 }
 
 const TOP = 16384;

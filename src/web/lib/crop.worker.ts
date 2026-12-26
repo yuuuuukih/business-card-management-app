@@ -21,12 +21,21 @@ const jpeg = async (canvas: OffscreenCanvas, max: number): Promise<Uint8Array<Ar
   }
 };
 
-/** 長い辺が max に収まる大きさで描き直す */
-const shrink = (src: OffscreenCanvas | ImageBitmap, max: number): OffscreenCanvas => {
-  const k = Math.min(1, max / Math.max(src.width, src.height)), out = new OffscreenCanvas(Math.max(1, Math.round(src.width * k)), Math.max(1, Math.round(src.height * k))), x = out.getContext('2d', { willReadFrequently: true })!;
+const draw = (src: OffscreenCanvas | ImageBitmap, w: number, h: number): OffscreenCanvas => {
+  const out = new OffscreenCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h))), x = out.getContext('2d', { willReadFrequently: true })!;
   x.imageSmoothingQuality = 'high';
   x.drawImage(src, 0, 0, out.width, out.height);
   return out;
+};
+/**
+ * 長い辺が max に収まる大きさで描き直す。大きく縮めるときは、半分ずつ縮める。
+ * 一度に縮めると、画素をとびとびに拾うだけのブラウザーがあり、残ったざらつきで光のむらを見積もれなくなる
+ */
+const shrink = (src: OffscreenCanvas | ImageBitmap, max: number): OffscreenCanvas => {
+  let from = src;
+  while (Math.max(from.width, from.height) > max * 3) from = draw(from, from.width / 2, from.height / 2);
+  const k = Math.min(1, max / Math.max(from.width, from.height));
+  return draw(from, from.width * k, from.height * k);
 };
 
 /** 保存する小さい画像の、長い辺。光のむらも、この大きさで見積もる */

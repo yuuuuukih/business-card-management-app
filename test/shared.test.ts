@@ -181,6 +181,14 @@ describe('写真の補正', () => {
     assert.ok(Math.min(...paper) > 228 && Math.max(...paper) < 254, '場所がずれると、日なたの側が白く飛ぶ');
     assert.ok([31, 95, 139].every((v, c) => Math.abs(logo[c]! - v) < 16), `印の色 ${logo.map(Math.round)}`);
   });
+  test('暗い所で撮った、ざらついた写真でも直せる', () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, px = shoot({}, shadow(40, [0.38, 0.4, 0.46]));
+    for (let i = 0; i < px.length; i += 4) { const n = (rnd() + rnd() - 1) * 14; for (let c = 0; c < 3; c++) px[i + c]! += n; }
+    const out = fixed(px);
+    assert.ok(out, '全面の写真と取り違えない');
+    assert.ok(worst(out) > 218, `紙 ${worst(out).toFixed(0)}`);
+  });
   test('文字の行が詰まったところだけに落ちた、小さな影も消す', () => {
     const lamp: Lamp = (x, y) => { const k = Math.min(1, Math.max(0, (34 - Math.hypot(x - 112, (y - 168) * 1.3)) / 16)); return [0.8 - 0.45 * k, 0.78 - 0.43 * k, 0.7 - 0.36 * k]; };
     // 行のあいだの、紙が見えているところ

@@ -30,11 +30,15 @@ test('両面を続けて撮る。過去分モードでは、もらった日が�
   await page.getByRole('button', { name: '名刺を撮影' }).tap();
   await page.getByRole('button', { name: '過去分' }).tap();
   for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'シャッター' }).tap(); // 2人目を撮ると、1人目の両面が登録される
+    await expect(page.getByRole('button', { name: '裏はなし' })).toBeEnabled();
     await page.getByRole('button', { name: 'シャッター' }).tap();
-    await expect(page.getByText('切り抜きました')).toBeVisible();
-    await page.getByRole('button', { name: 'シャッター' }).tap();
-    await expect(page.getByText('切り抜きました')).toBeHidden();
+    await expect(page.getByRole('button', { name: '登録', exact: true })).toBeEnabled();
   }
+  expect((await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(1);
+  await audit(page, '.cv');
+  await page.getByRole('button', { name: '登録', exact: true }).tap();
+  await expect(page.getByText('切り抜きました')).toBeHidden();
   await expect.poll(async () => (await dev.app.db("SELECT count(*) AS n FROM cards WHERE has_back = 1 AND received_on IS NULL AND status IN ('review', 'filed')"))[0].n).toBe(2);
 });
 

@@ -437,7 +437,8 @@ test('撮って切り抜くところまでは本物。読み取りの手前で�
   for (const back of [false, true]) {
     await page.getByRole('button', { name: 'シャッター' }).tap();
     await expect(page.getByText('切り抜きました')).toBeVisible();
-    await page.getByRole('button', { name: back ? 'シャッター' : '裏はなし' }).tap();
+    if (back) await page.getByRole('button', { name: 'シャッター' }).tap();
+    await page.getByRole('button', { name: back ? '登録' : '裏はなし', exact: true }).tap();
     const stop = page.getByRole('dialog', { name: 'デモでは利用できません' });
     await expect(stop).toBeVisible();
     await expect(stop.locator('img')).toBeVisible();

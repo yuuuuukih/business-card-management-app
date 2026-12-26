@@ -95,6 +95,7 @@ test.describe('撮影', () => {
     await shutter.tap();
     await expect(page.getByText('切り抜きました')).toBeVisible();
     await shutter.tap(); // 裏面
+    await page.getByRole('button', { name: '登録', exact: true }).tap();
     await expect.poll(async () => (await dev.app.db('SELECT has_back FROM cards')).map((r: any) => r.has_back)).toEqual([1]);
   });
   test('電話などでカメラが止められても、動き出す', async ({ page }) => {
@@ -143,6 +144,7 @@ test.describe('撮影', () => {
     await pick.setInputFiles(back);
     await expect(none).toBeDisabled();
     await release();
+    await page.getByRole('button', { name: '登録', exact: true }).tap({ timeout: 12_000 });
     await expect.poll(cards, { timeout: 12_000 }).toEqual([1]);
     await pick.setInputFiles(front);
     await expect(page.getByRole('button', { name: 'シャッター' })).toBeDisabled();
@@ -155,12 +157,16 @@ test.describe('撮影', () => {
     await page.waitForTimeout(2200);
     expect(await cards()).toEqual([1]);
   });
-  test('シャッターを2度続けて押しても、名刺は1枚', async ({ page, dev }) => {
+  test('シャッターを2度続けて押しても、撮るのは1枚', async ({ page, dev }) => {
     await page.getByRole('button', { name: '名刺を撮影' }).tap();
     const shutter = page.getByRole('button', { name: 'シャッター' });
     await shutter.tap();
     await expect(page.getByText('切り抜きました')).toBeVisible();
     await shutter.evaluate((b: HTMLElement) => { b.click(); b.click(); });
+    await expect(page.getByRole('button', { name: '登録', exact: true })).toBeEnabled(); // 撮れたのは裏だけ。2度目で登録に進んだりしない
+    await page.waitForTimeout(600);
+    expect((await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(0);
+    await page.getByRole('button', { name: '登録', exact: true }).tap();
     await expect.poll(async () => (await dev.app.db('SELECT count(*) AS n FROM cards'))[0].n).toBe(1);
     await expect(shutter).toBeEnabled();
     await page.waitForTimeout(600);
@@ -203,6 +209,205 @@ test.describe('撮影', () => {
     const blank = await photo(page, { desk: 'grey', card: null, w: 300, h: 400 });
     await page.locator('.cv input[type=file]').setInputFiles(Array.from({ length: 33 }, (_, i) => file(`${i}.jpg`, blank)));
     await expect(page.getByText('残りの3枚は、後でもう一度選んでください')).toBeVisible();
+  });
+});
+
+test.describe('裏面の切り抜き', () => {
+  const save = (page: Page) => page.getByRole('button', { name: '登録', exact: true }), none = (page: Page) => page.getByRole('button', { name: '裏はなし' }), shutter = (page: Page) => page.getByRole('button', { name: 'シャッター' });
+  const fix = (page: Page, side: '表面' | '裏面') => page.getByRole('button', { name: `${side}の切り抜きを直す` });
+  const cards = async (dev: { app: { db: (q: string) => Promise<any[]> } }) => (await dev.app.db('SELECT has_back FROM cards ORDER BY captured_at')).map((r) => r.has_back);
+  /** カメラを開き、表と裏を撮ったところまで進める */
+  const both = async (page: Page) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await shutter(page).tap();
+    await none(page).waitFor();
+    await shutter(page).tap();
+    await expect(save(page)).toBeEnabled();
+  };
+  const tall = (page: Page, side: '表面' | '裏面') => fix(page, side).locator('img').evaluate(async (i: HTMLImageElement) => { await i.decode(); return i.naturalHeight > i.naturalWidth; });
+
+  test('裏を撮った後も、表と裏のどちらの切り抜きも直せる。直したとおりに登録される', async ({ page, dev }) => {
+    await both(page);
+    expect(await cards(dev)).toEqual([]); // まだ送っていない
+    expect(await tall(page, '裏面')).toBe(false);
+    await fix(page, '裏面').tap();
+    await expect(page.locator('.res img')).toBeVisible();
+    await audit(page, '.edit-crop');
+    await page.getByRole('button', { name: '撮影へ戻る' }).tap(); // やめても、裏は残る
+    await expect(save(page)).toBeEnabled();
+    await fix(page, '裏面').tap();
+    await page.getByRole('button', { name: '90度回す' }).tap();
+    await page.getByRole('button', { name: 'この切り抜きを使う' }).tap();
+    await expect(save(page)).toBeEnabled();
+    expect([await tall(page, '表面'), await tall(page, '裏面')]).toEqual([false, true]);
+    await fix(page, '表面').tap();
+    await page.getByRole('button', { name: '90度回す' }).tap();
+    await page.getByRole('button', { name: 'この切り抜きを使う' }).tap();
+    await expect(save(page)).toBeEnabled();
+    expect([await tall(page, '表面'), await tall(page, '裏面')]).toEqual([true, true]);
+    await save(page).tap();
+    await expect(page.getByText('読み取りを始めました')).toBeVisible();
+    await expect.poll(() => cards(dev)).toEqual([1]);
+    const [{ id }] = await dev.app.db('SELECT id FROM cards');
+    for (const side of ['front', 'back']) {
+      const bytes = [...new Uint8Array(await (await dev.app.fetch(`/api/cards/${id}/image/${side}`)).arrayBuffer())];
+      expect(await page.evaluate(async (b) => { const i = await createImageBitmap(new Blob([new Uint8Array(b)])); return i.height > i.width; }, bytes), side).toBe(true);
+    }
+  });
+  test('片面だけ撮り直しても、もう片面は残る', async ({ page, dev }) => {
+    await both(page);
+    await fix(page, '裏面').tap();
+    await page.getByRole('button', { name: '撮り直す' }).tap();
+    await expect(none(page)).toBeEnabled();
+    await shutter(page).tap();
+    await expect(save(page)).toBeEnabled();
+    await fix(page, '表面').tap();
+    await page.getByRole('button', { name: '撮り直す' }).tap();
+    await expect(page.getByText('表面を撮ってください')).toBeVisible();
+    await expect(fix(page, '表面')).toHaveCount(0);
+    await audit(page, '.cv');
+    await shutter(page).tap();
+    await expect(save(page)).toBeEnabled();
+    await save(page).tap();
+    await expect.poll(() => cards(dev)).toEqual([1]);
+    await expect(page.getByText('切り抜きました')).toBeHidden();
+  });
+  test('登録を押さずに撮影を閉じても、アプリを離れても、両面がそろった名刺は登録される', async ({ page, dev }) => {
+    await both(page);
+    await page.getByRole('button', { name: '撮影をやめる' }).tap();
+    await expect(page.getByText('読み取りを始めました', { exact: true })).toBeVisible();
+    await expect.poll(() => cards(dev)).toEqual([1]);
+    await both(page);
+    const see = (v: string) => page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await see('hidden');
+    await expect.poll(() => cards(dev)).toEqual([1, 1]);
+    await see('visible');
+    await expect(shutter(page)).toBeEnabled();
+    await expect(page.getByText('切り抜きました')).toBeHidden();
+    // 切り抜きを直している途中なら、勝手に送らない
+    await shutter(page).tap();
+    await none(page).waitFor();
+    await shutter(page).tap();
+    await fix(page, '裏面').tap();
+    await see('hidden'); await see('visible');
+    await page.getByRole('button', { name: 'この切り抜きを使う' }).tap();
+    await expect(save(page)).toBeEnabled();
+    expect(await cards(dev)).toEqual([1, 1]);
+  });
+  test('まとめて読み込む途中で裏を足したら、「登録」で次の写真へ進む', async ({ page, dev }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const good = await photo(page, { desk: 'cloth', card: 'band', seed: 77 }), input = page.locator('.cv input[type=file]');
+    await input.setInputFiles([file('1.jpg', good), file('2.jpg', good), file('3.jpg', good)]);
+    await expect(none(page)).toBeEnabled();
+    await input.setInputFiles(file('ura.jpg', good));
+    await expect(save(page)).toBeEnabled();
+    await expect(shutter(page)).toBeDisabled(); // 次は写真の番なので、撮れない
+    await save(page).tap();
+    await expect(none(page)).toBeEnabled();
+    await expect.poll(() => cards(dev)).toEqual([1]);
+    // 表を使わないと決めたら、その裏も捨てて、次の写真へ進む
+    await input.setInputFiles(file('ura.jpg', good));
+    await fix(page, '表面').tap();
+    await page.getByRole('button', { name: '撮り直す' }).tap();
+    await expect(none(page)).toBeEnabled();
+    await none(page).tap();
+    await expect.poll(() => cards(dev)).toEqual([1, 0]);
+  });
+  test('表を直すと、裏の色味も合わせ直す', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const input = page.locator('.cv input[type=file]'), src = () => fix(page, '裏面').locator('img').getAttribute('src');
+    await input.setInputFiles(file('a.jpg', await photo(page, { desk: 'grey' })));
+    await expect(none(page)).toBeEnabled();
+    await input.setInputFiles(file('b.jpg', await photo(page, { desk: 'grey', card: 'band' })));
+    await expect(save(page)).toBeEnabled();
+    const before = await src();
+    await fix(page, '表面').tap();
+    await page.getByRole('button', { name: 'この切り抜きを使う' }).tap();
+    await expect(save(page)).toBeEnabled();
+    expect(await src()).not.toBe(before);
+    expect(await fix(page, '裏面').locator('img').evaluate((i: HTMLImageElement) => i.decode().then(() => i.naturalWidth))).toBeGreaterThan(0);
+  });
+  for (const width of [375, 320]) test(`幅${width}pxでも、両面の切り抜きと「登録」が収まる`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await both(page);
+    await audit(page, '.cv');
+  });
+});
+
+test.describe('虫眼鏡', () => {
+  /** 名刺のない灰色の写真に、4色に塗り分けた目印を置く。4色の境目に角を合わせれば、虫眼鏡の真ん中が境目になる */
+  const MARK = { x: 420, y: 560 }, COLORS = ['#e02020', '#20a020', '#2040e0', '#e0c020'];
+  const open = async (page: Page) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const bytes = await page.evaluate(async ({ MARK, COLORS }) => {
+      const c = (window as any).__photo({ desk: 'grey', card: null }) as HTMLCanvasElement, x = c.getContext('2d')!;
+      COLORS.forEach((color, i) => { x.fillStyle = color; x.fillRect(MARK.x - (i % 2 ? 0 : 110), MARK.y - (i > 1 ? 0 : 110), 110, 110); });
+      const b: Blob = await new Promise((r) => c.toBlob(r as BlobCallback, 'image/jpeg', 0.95)), a = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of a) s += String.fromCharCode(v); return btoa(s);
+    }, { MARK, COLORS });
+    await page.locator('.cv input[type=file]').setInputFiles(file('mark.jpg', Buffer.from(bytes, 'base64')));
+    await expect(page.locator('.res img')).toBeVisible();
+    await page.locator('.edit-crop').evaluate((e) => { e.scrollTop = 0; });
+  };
+  /** 写真の中の位置を、画面の位置に直す */
+  const spot = (page: Page, x: number, y: number) => page.locator('.ed svg').evaluate((s: SVGSVGElement, [x, y]) => { const b = s.getBoundingClientRect(), v = s.viewBox.baseVal; return [b.left + (x! / v.width) * b.width, b.top + (y! / v.height) * b.height] as [number, number]; }, [x, y]);
+  const points = async (page: Page) => (await page.locator('.ed polygon').getAttribute('points'))!.split(' ').map((p) => p.split(',').map(Number) as [number, number]);
+  const lens = (page: Page) => page.locator('.lens canvas');
+  /** 虫眼鏡の中心と、指との距離 */
+  const gap = async (page: Page, x: number, y: number) => { await page.waitForTimeout(260); const b = (await lens(page).boundingBox())!, size = page.viewportSize()!; expect(b.x).toBeGreaterThanOrEqual(0); expect(b.y).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(size.width); return { away: Math.hypot(b.x + b.width / 2 - x, b.y + b.height / 2 - y) - b.width / 2, above: b.y + b.height < y }; };
+
+  test('角を押さえると、指から離れた所に、その角のまわりが大きく映る。放すと消える', async ({ page }) => {
+    await open(page);
+    await expect(lens(page)).toHaveCount(0);
+    const [corner] = await points(page), from = await spot(page, ...corner!), to = await spot(page, MARK.x, MARK.y);
+    // 丸の真ん中から少しずれた所を押さえても、角は飛ばない
+    await page.mouse.move(from[0] + 9, from[1] + 7);
+    await page.mouse.down();
+    await expect(lens(page)).toBeVisible();
+    expect((await points(page))[0]).toEqual(corner);
+    await page.mouse.move(to[0] + 9, to[1] + 7, { steps: 6 });
+    const [now] = await points(page);
+    expect(Math.hypot(now![0] - MARK.x, now![1] - MARK.y)).toBeLessThan(2);
+    const at = await gap(page, to[0] + 9, to[1] + 7);
+    expect(at.above).toBe(true);
+    expect(at.away).toBeGreaterThan(40);
+    // 真ん中が、いまの角。まわりの4色が、向きも場所もそのままに、3倍で映る
+    const seen = await lens(page).evaluate((c: HTMLCanvasElement) => { const g = c.getContext('2d')!, h = c.width / 2; return [[-1, -1], [1, -1], [-1, 1], [1, 1]].flatMap(([x, y]) => [0.12, 0.6].map((k) => [...g.getImageData(Math.round(h + x! * h * k), Math.round(h + y! * h * k), 1, 1).data].slice(0, 3))); });
+    seen.forEach((rgb, i) => { const want = COLORS[i >> 1]!.match(/\w\w/g)!.map((v) => parseInt(v, 16)); expect(Math.max(...rgb.map((v, k) => Math.abs(v - want[k]!))), `${i}: ${rgb}`).toBeLessThan(40); });
+    // 2本目の指で別の角に触れても、動かない
+    const others = (await points(page)).slice(1), third = await spot(page, ...others[1]!);
+    await page.locator('.ed svg').evaluate((s, [x, y]) => { for (const [type, dx] of [['pointerdown', 0], ['pointermove', 40], ['pointerup', 40]] as const) s.dispatchEvent(new PointerEvent(type, { pointerId: 77, clientX: x! + dx, clientY: y!, bubbles: true })); }, third);
+    expect((await points(page)).slice(1)).toEqual(others);
+    await expect(lens(page)).toBeVisible();
+    await page.mouse.up();
+    await expect(lens(page)).toHaveCount(0);
+    expect((await points(page))[0]).toEqual(now);
+    // 指を放した知らせが届かないまま終わっても、次にまた角を押さえられる
+    const [x, y] = await spot(page, ...now!);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(lens(page)).toBeVisible();
+    await page.locator('.ed svg').evaluate(() => addEventListener('pointerup', (e) => e.stopImmediatePropagation(), { capture: true, once: true }));
+    await page.mouse.up();
+    await expect(lens(page)).toHaveCount(0);
+    await page.mouse.down();
+    await expect(lens(page)).toBeVisible();
+    await page.mouse.up();
+  });
+  test('画面の上や端の角でも、虫眼鏡は指に重ならず、画面からはみ出さない', async ({ page }) => {
+    await open(page);
+    const wide = page.viewportSize()!.width;
+    for (const i of [0, 1, 2, 3]) {
+      // 角を、写真の隅まで動かす
+      const [x, y] = await spot(page, ...(await points(page))[i]!), side = i === 0 || i === 3 ? 18 : wide - 18;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(side, y, { steps: 4 });
+      expect((await gap(page, side, y)).away, `角${i}: 端`).toBeGreaterThan(30);
+      // 上へ動かしていっても、ずっと離れている
+      for (const top of [260, 180, 120, 70, 30]) { await page.mouse.move(side, top); expect((await gap(page, side, top)).away, `角${i}: 上から${top}`).toBeGreaterThan(30); }
+      await page.mouse.move(x, y);
+      await page.mouse.up();
+    }
   });
 });
 
@@ -521,6 +726,7 @@ test.describe('色味', () => {
     await expect(page.getByText('切り抜きました')).toBeVisible();
     await expect(page.getByRole('button', { name: '色味を整える' })).toHaveCount(first === 'front' ? 1 : 0);
     await pick.setInputFiles(file('back.jpg', await warm(page, sides[1])));
+    await page.getByRole('button', { name: '登録', exact: true }).tap();
     await expect.poll(async () => (await dev.app.db('SELECT has_back, toned FROM cards'))[0]).toEqual({ has_back: 1, toned: 1 });
     await page.getByRole('button', { name: /^完了/ }).tap();
     await page.locator('main .lst .row').first().tap({ timeout: 12_000 });

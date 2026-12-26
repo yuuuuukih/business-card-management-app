@@ -243,8 +243,11 @@ test.describe('英語の端末', () => {
     await expect(page.locator('.res img')).toBeVisible();
     await english(page, 'crop', '.edit-crop');
     await press(page, 'Use This Crop');
+    await press(page, 'Shutter');
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await english(page, 'camera-both', '.cv');
     dev.session.offline = true;
-    await press(page, 'No Back');
+    await press(page, 'Save');
     await english(page, 'camera-toast');
     await press(page, /^Done/);
     await expect(page.getByText('Unsent Cards')).toBeVisible({ timeout: 15_000 });

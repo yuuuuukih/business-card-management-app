@@ -855,6 +855,71 @@ test('覚えていた設定が壊れていても、開ける', async ({ page }) 
   }
 });
 
+test.describe('フラッシュ', () => {
+  const flash = (page: Page) => page.getByRole('button', { name: 'フラッシュ' }), sent = (page: Page) => page.evaluate(() => (window as any).__torch as unknown[]);
+  /** ライトのある端末のふりをする。渡した指定は、そのまま記録する */
+  const equip = async (page: Page, broken = false) => {
+    await page.addInitScript((broken) => {
+      const log: unknown[] = (window as any).__torch = [];
+      MediaStreamTrack.prototype.getCapabilities = () => ({ torch: true }) as any;
+      MediaStreamTrack.prototype.applyConstraints = async (c) => { log.push(c); if (broken) throw new Error('点かない'); };
+    }, broken);
+    await page.reload();
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeEnabled();
+  };
+  const on = { advanced: [{ torch: true }] }, off = { advanced: [{ torch: false }] };
+
+  test('点けて消せる。カメラが動き直したら点け直し、開き直したときは消えている', async ({ page }) => {
+    await equip(page);
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'false');
+    expect(await sent(page)).toEqual([]);
+    await flash(page).tap();
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('光が映り込むときは、少し傾けて撮影')).toBeVisible();
+    await flash(page).tap();
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'false');
+    expect(await sent(page)).toEqual([on, off]);
+    await flash(page).tap();
+    await page.evaluate(() => { (document.querySelector('video')!.srcObject as MediaStream).getVideoTracks()[0]!.dispatchEvent(new Event('ended')); });
+    await expect.poll(() => sent(page)).toEqual([on, off, on, on]);
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'true');
+    // 点けたまま撮れて、裏面に移っても点いたまま
+    await page.getByRole('button', { name: 'シャッター' }).tap();
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '撮影をやめる' }).tap();
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'false');
+    expect(await sent(page)).toHaveLength(4);
+  });
+  test('点けられなければ知らせて、消えた状態に戻す', async ({ page }) => {
+    await equip(page, true);
+    await flash(page).tap();
+    await expect(page.getByText('フラッシュを点けられませんでした')).toBeVisible();
+    await expect(flash(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeEnabled();
+  });
+  test('ライトのない端末では、ボタンを出さない', async ({ page }) => {
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeEnabled();
+    await expect(flash(page)).toHaveCount(0);
+  });
+  for (const width of [402, 375, 320]) test(`幅${width}pxでも、上の並びに収まる`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await equip(page);
+    const wide = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.cv .bar.a .gd button')].filter((b) => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().width > b.clientWidth || r.getClientRects().length > 1; }).map((b) => b.textContent));
+    await audit(page, '.cv');
+    expect(await wide()).toEqual([]);
+    await page.evaluate(() => { const ui = JSON.parse(localStorage.getItem('meishi-ui') || '{}'); localStorage.setItem('meishi-ui', JSON.stringify({ ...ui, lang: 'en' })); });
+    await page.reload();
+    await page.getByRole('button', { name: 'Scan a card' }).tap();
+    await expect(page.getByRole('button', { name: 'Flash' })).toBeVisible();
+    await audit(page, '.cv');
+    expect(await wide()).toEqual([]);
+  });
+});
+
 /** 続けて2度押したときに、iPhoneが画面を拡大する条件（lib/scale.ts）。手元の模擬環境は拡大しないので、条件のほうを調べる */
 test.describe('画面を拡大させない', () => {
   const watch = (page: Page) => page.addInitScript(() => {

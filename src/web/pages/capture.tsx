@@ -50,12 +50,30 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), picker = useRef<HTMLInputElement>(null), alive = useRef(true), photos = useRef<File[]>([]), importing = useRef(false), shooting = useRef(false), asking = useRef(false), jobs = useRef(0);
   const [camera, setCamera] = useState<'starting' | 'on' | 'denied'>('starting'), [frame, setFrame] = useState<{ quad: Quad; w: number; h: number } | null>(null);
   const [front, setFront] = useState<Shot | null>(null), [editing, setEditing] = useState<{ photo: ImageBitmap; quad: Quad; turn: number; side: 'front' | 'back'; from: Shot | null } | null>(null), [busy, setBusy] = useState(false), [left, setLeft] = useState(0);
+  // フラッシュ。Webアプリからは一瞬だけ光らせられないので、点けたままにする。写真1枚ごとに光らせるより、枠も探しやすい
+  const [lamp, setLamp] = useState(false), [lit, setLit] = useState(false), wanted = useRef(false);
   const side = front ? 'back' : 'front';
   /** 画像を扱っているあいだは、次の操作を受け付けない。重なることがあるので数で数える */
   const hold = () => { jobs.current++; setBusy(true); }, free = () => { if (!--jobs.current) setBusy(false); };
   /** 裏面には、表と同じ補正を使う */
   const gainsFor = (at: 'front' | 'back') => (at === 'back' && front ? front.cut.light.gains : null);
 
+  /** 点けるか消す。撮影の画面を閉じるまでは覚えておき、カメラが動き直したら点け直す */
+  const shine = async (on: boolean) => {
+    const track = stream.current?.getVideoTracks()[0];
+    if (!track) return;
+    wanted.current = on;
+    setLit(on);
+    try {
+      // 光のことだけを渡す。大きさなどは、渡さなければ今のまま変わらない
+      await track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] });
+    } catch {
+      if (!on || !alive.current || stream.current?.getVideoTracks()[0] !== track) return;
+      wanted.current = false;
+      setLit(false);
+      toast(t('フラッシュを点けられませんでした', 'Couldn’t turn on the flash'));
+    }
+  };
   const startCamera = async () => {
     if (stream.current || asking.current || !alive.current) return;
     asking.current = true;
@@ -66,6 +84,9 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       stream.current = s;
       // 電話などでカメラを取り上げられたら、止まった絵のままにせず、動かし直す
       s.getVideoTracks()[0]!.addEventListener('ended', () => { if (stream.current === s) { stopCamera(); if (document.visibilityState === 'visible') void startCamera(); } });
+      const able = (s.getVideoTracks()[0]!.getCapabilities?.() as { torch?: boolean } | undefined)?.torch === true;
+      setLamp(able);
+      if (able && wanted.current) void shine(true);
       video.current!.srcObject = s;
       void video.current!.play().catch(() => {}); // 使えるようになるのは、映像が届いてから（onLoadedData）
     } catch {
@@ -218,11 +239,12 @@ export function CapturePage({ onClose }: { onClose: () => void }) {
       <div class="bar a">
         <RoundButton icon="x" label={t('撮影をやめる', 'Close camera')} onClick={close} />
         <Segments items={named([['now', '今日もらった', 'Today'], ['old', '過去分', 'Earlier']])} value={state.prefs.mode} onChange={(mode) => setPrefs({ mode })} label={t('撮影モード', 'Scan mode')} />
+        {lamp && <RoundButton icon={lit ? 'bolt' : 'boltoff'} label={t('フラッシュ', 'Flash')} on={lit} onClick={() => void shine(!lit)} />}
       </div>
       <div class="msg">
         {front && <button type="button" class="got gl" disabled={busy} onClick={() => setEditing({ photo: front.photo, quad: front.quad, turn: front.turn, side: 'front', from: front })}><img src={seen(front)} alt={t('切り抜いた名刺', 'Cropped card')} /><span>{t('切り抜きました', 'Cropped')}<small>{t('タップで直せます', 'Tap to adjust')}</small></span></button>}
         {front?.look && <TonePick />}
-        <p class="gl" role="status">{busy ? t('切り抜いています', 'Cropping…') : camera === 'denied' && !front ? t('カメラを使えません。写真から読み込んでください', 'Camera unavailable. Import a photo instead') : camera === 'starting' ? t('カメラを準備しています', 'Starting the camera…') : front ? t('裏面を撮るか、「裏はなし」を押してください', 'Scan the back, or tap “No Back”') : left ? t(`残り${left}枚`, `${left} left`) : state.prefs.mode === 'now' ? t('枠が名刺に合ったら撮影', 'Shoot when the frame fits the card') : t('もらった日は空欄で登録します', 'The received date will be left blank')}</p>
+        <p class="gl" role="status">{busy ? t('切り抜いています', 'Cropping…') : camera === 'denied' && !front ? t('カメラを使えません。写真から読み込んでください', 'Camera unavailable. Import a photo instead') : camera === 'starting' ? t('カメラを準備しています', 'Starting the camera…') : front ? t('裏面を撮るか、「裏はなし」を押してください', 'Scan the back, or tap “No Back”') : left ? t(`残り${left}枚`, `${left} left`) : state.prefs.mode === 'now' ? lit ? t('光が映り込むときは、少し傾けて撮影', 'If you see glare, tilt the phone a little') : t('枠が名刺に合ったら撮影', 'Shoot when the frame fits the card') : t('もらった日は空欄で登録します', 'The received date will be left blank')}</p>
       </div>
       <div class="bar b">
         <RoundButton icon="img" label={t('写真から読み込む', 'Import from photos')} onClick={() => picker.current?.click()} />

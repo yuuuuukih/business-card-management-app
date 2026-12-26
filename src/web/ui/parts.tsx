@@ -7,8 +7,8 @@ import { t } from '../lib/lang';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export const RoundButton = ({ icon, label, onClick, id }: { icon: IconName; label: string; onClick: () => void; id?: string }) => (
-  <button type="button" class="o gl" id={id} aria-label={label} onClick={onClick}>
+export const RoundButton = ({ icon, label, onClick, id, on }: { icon: IconName; label: string; onClick: () => void; id?: string; on?: boolean }) => (
+  <button type="button" class="o gl" id={id} aria-label={label} aria-pressed={on} onClick={onClick}>
     <Icon name={icon} />
   </button>
 );

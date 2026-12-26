@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import './styles/ui.css';
 import './styles/app.css';
 import { watchFit } from './lib/fit';
+import { holdScale } from './lib/scale';
 import { applyAppearance } from './lib/theme';
 import { pressedTop, toTop, watchTop } from './lib/totop';
 import { fileClear } from './actions';
@@ -91,6 +92,7 @@ function Main() {
 }
 
 applyAppearance(state.look);
+holdScale();
 render(<App />, document.getElementById('root')!);
 watchFit();
 watchTop();

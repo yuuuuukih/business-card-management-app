@@ -854,3 +854,84 @@ test('覚えていた設定が壊れていても、開ける', async ({ page }) 
     await expect(page.getByText('まだ名刺がありません')).toBeVisible();
   }
 });
+
+/** 続けて2度押したときに、iPhoneが画面を拡大する条件（lib/scale.ts）。手元の模擬環境は拡大しないので、条件のほうを調べる */
+test.describe('画面を拡大させない', () => {
+  const watch = (page: Page) => page.addInitScript(() => {
+    const log: { touch: Event; click?: Event; dead: boolean }[] = (window as any).__taps = [];
+    addEventListener('touchend', (touch) => log.push({ touch, dead: (touch.target as Element).closest('button')?.disabled ?? false }));
+    addEventListener('click', (click) => { const last = log.at(-1); if (last) last.click = click; }, true);
+  });
+  /** 続けて2度押し、2度目が拡大につながらないかを見る。つながるのは、押したことがiPhoneに渡り、クリックが取り消されなかったとき */
+  const twice = async (page: Page, x: number, y: number, between = async () => {}) => {
+    await page.evaluate(() => { (window as any).__taps.length = 0; });
+    await page.touchscreen.tap(x, y);
+    await between();
+    await page.touchscreen.tap(x, y);
+    return page.evaluate(() => (window as any).__taps.map((t: any) => ({ dead: t.dead, given: !t.touch.defaultPrevented, zooms: !t.touch.defaultPrevented && !t.click?.defaultPrevented })));
+  };
+  const middle = async (target: import('@playwright/test').Locator): Promise<[number, number]> => { const b = (await target.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+  test('シャッターを続けて2度押す', async ({ page }) => {
+    await watch(page);
+    await page.reload();
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    const shutter = page.getByRole('button', { name: 'シャッター' });
+    await expect(shutter).toBeEnabled();
+    // 切り抜きに時間がかかり、2度目のときにはシャッターが押せなくなっている状態を、確実に作る
+    await page.evaluate(() => { const real = createImageBitmap; (window as any).createImageBitmap = async (...a: any[]) => { if (!(a[0] instanceof HTMLVideoElement)) await new Promise((r) => setTimeout(r, 1500)); return (real as any)(...a); }; });
+    const [x, y] = await middle(shutter), taps = await twice(page, x, y, async () => { await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.sh')!.disabled); });
+    expect(taps).toHaveLength(2);
+    expect(taps[0]).toMatchObject({ dead: false, given: true, zooms: false });
+    expect(taps[1]).toMatchObject({ dead: true, zooms: false });
+    await expect(page.getByText('切り抜きました')).toBeVisible();
+  });
+  test('押しても何も起きない所と、ボタンと、名刺の画像を、続けて2度押す', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await watch(page);
+    await openFirst(page);
+    const check = async (name: string, x: number, y: number) => { const [first, second] = await twice(page, x, y); expect(first.given, `${name}: 1度目は、いつもどおり渡す`).toBe(true); expect(second.zooms, `${name}: 2度目`).toBe(false); await page.waitForTimeout(600); return second.given; };
+    expect(await check('名刺の画像', ...await middle(top(page).locator('.big'))), '2度目も、裏返す操作として届く').toBe(true);
+    await check('氏名', ...await middle(top(page).getByRole('heading', { level: 1 })));
+    await back(page);
+    await settled(page);
+    await page.getByRole('button', { name: '設定' }).tap();
+    await settled(page);
+    await check('設定の見出し', ...await middle(page.getByRole('heading', { name: '設定' })));
+    await check('外観のボタン', ...await middle(page.getByRole('button', { name: 'ダーク' })));
+    await expect(page.getByRole('button', { name: 'ダーク' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: '戻る', exact: true }).tap();
+    await settled(page);
+    await page.getByRole('button', { name: '名刺を撮影' }).tap();
+    await expect(page.getByRole('button', { name: 'シャッター' })).toBeEnabled();
+    await check('撮影の案内', ...await middle(page.locator('.cv [role=status]')));
+    await check('カメラの映像', 190, 420);
+  });
+  test('リンク、入力欄、追加のボタンの働きは、取り消さない', async ({ page, dev }) => {
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    const undone = await page.evaluate(() => {
+      const box = document.createElement('div'), out: string[] = [];
+      for (const [tag, type, inner] of [['a', '', 'i'], ['label', '', 'i'], ['input'], ['textarea'], ['select'], ['button', 'submit', 'i'], ['button', 'button', 'i'], ['p']] as [string, string?, string?][]) { const el = document.createElement(tag); if (type) el.setAttribute('type', type); if (inner) el.append(document.createElement(inner)); box.append(el); }
+      document.getElementById('app')!.append(box);
+      for (const el of box.children) { const e = new MouseEvent('click', { bubbles: true, cancelable: true }); let kept = true; box.addEventListener('click', (x) => { kept = !x.defaultPrevented; x.preventDefault(); }, { once: true }); (el.firstElementChild ?? el).dispatchEvent(e); out.push(`${el.tagName}${el.getAttribute('type') ?? ''}:${kept ? '残る' : '取り消す'}`); }
+      box.remove();
+      return out;
+    });
+    expect(undone).toEqual(['A:残る', 'LABEL:残る', 'INPUT:残る', 'TEXTAREA:残る', 'SELECT:残る', 'BUTTONsubmit:残る', 'BUTTONbutton:取り消す', 'P:取り消す']);
+  });
+  test('つまんで拡大する操作を、どこでも受け付けない。拡大してしまったときだけ、つまんで戻せる', async ({ page, dev }) => {
+    const pinch = () => page.evaluate(() => [...document.querySelectorAll('body, body *')].filter((e) => /auto|manipulation|pinch/.test(getComputedStyle(e).touchAction)).length);
+    await register(dev, await seed(dev, 1));
+    await openFirst(page);
+    expect(await pinch()).toBe(0);
+    expect(await page.locator('meta[name=viewport]').getAttribute('content')).toContain('maximum-scale=1, user-scalable=no');
+    await page.getByRole('button', { name: 'その他の操作' }).tap();
+    expect(await pinch()).toBe(0);
+    const scale = (n: number) => page.evaluate((n) => { Object.defineProperty(visualViewport, 'scale', { value: n, configurable: true }); visualViewport!.dispatchEvent(new Event('resize')); }, n);
+    await scale(1.8);
+    expect(await pinch()).toBeGreaterThan(20);
+    await scale(1);
+    expect(await pinch()).toBe(0);
+  });
+});

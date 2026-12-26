@@ -1,7 +1,8 @@
 :root{color-scheme:light dark;--bg:light-dark(#f1eff2,#0c090c);--pn:light-dark(#fff,#1d181c);--ink:light-dark(#1b151a,#f6f1f5);--dim:light-dark(#685d67,#aea2ac);--hair:light-dark(#1b151a1c,#ffffff1f);--fill:light-dark(#1b151a12,#ffffff1c);--ont:light-dark(#fff,#2a0f24);--seal:light-dark(#c93620,#ff7a60);--onseal:light-dark(#fff,#2b0c06);
 --ge:light-dark(#fffffff0,#ffffff57);--gs:light-dark(#1b151a29,#000a);--min:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;--ease:cubic-bezier(.3,1.25,.4,1);--sp:cubic-bezier(.4,0,.1,1)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}html:root[data-look=light]{color-scheme:light}html:root[data-look=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}html,body,#root{height:100%}
+/* つまんで拡大する操作は、どこでも止める。スクロールする枠は親の指定を引き継がないので、すべてに書く。続けて押したときの拡大は lib/scale.ts が止める */
+*{box-sizing:border-box;min-width:0;touch-action:pan-x pan-y}html.zoomed *{touch-action:auto!important}html,body,#root{height:100%}
 /* 端の余白。計算済みの長さとしてスクリプトからも読めるように、型を付ける。--lift は lib/fit.ts が入れる */
 @property --et{syntax:"<length>";inherits:true;initial-value:0px}@property --eb{syntax:"<length>";inherits:true;initial-value:0px}@property --el{syntax:"<length>";inherits:true;initial-value:0px}@property --st{syntax:"<length>";inherits:true;initial-value:0px}@property --sb{syntax:"<length>";inherits:true;initial-value:0px}
 :root{--et:env(safe-area-inset-top,0px);--eb:env(safe-area-inset-bottom,0px);--el:max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));--st:max(var(--et),var(--lift,0px));--sb:var(--eb)}
